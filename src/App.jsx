@@ -16,6 +16,7 @@ import CustomerList from './components/CustomerList'
 import CustomerForm from './components/CustomerForm'
 import CustomerView from './components/CustomerView'
 import CustomerApprovalReview from './components/CustomerApprovalReview'
+import LifecycleTrailModal from './components/LifecycleTrailModal'
 import { demoCustomers } from './data/demoCustomers'
 import { login, getCurrentUser, getToken, clearToken } from './services/api'
 import {
@@ -582,43 +583,61 @@ const save = async (data, targetScheme = editing) => {
     )
   }
 }
+
 const submit = async (data, targetScheme = editing) => {
   if (currentUser?.role !== 'MAKER') return
 
   try {
-    // Create a new Draft.
-    const created = await createSchemeDraft(data)
+    let response
 
-    // Get the newly generated Scheme ID.
-    const schemeId = getCreatedSchemeId(created)
+    if (targetScheme) {
+      // Existing Draft: submit using its existing Scheme ID.
+      const schemeId = targetScheme.id ?? targetScheme.schemeId
 
-    if (!schemeId) {
-      throw new Error(
-        'Scheme Draft was created, but its Scheme ID was not returned. Please check the Scheme List.'
-      )
+      if (!schemeId) {
+        throw new Error('Scheme ID is missing.')
+      }
+
+      response = await submitSchemeDraft(schemeId, data)
+    } else {
+      // New Scheme: create Draft first, then submit it.
+      const created = await createSchemeDraft(data)
+
+      const schemeId =
+        created?.schemeId ??
+        created?.scheme?.id ??
+        created?.data?.schemeId ??
+        created?.data?.scheme?.id ??
+        created?.id ??
+        created?.data?.id ??
+        created?.data?.data?.schemeId ??
+        created?.data?.data?.id
+
+      if (!schemeId) {
+        throw new Error('Scheme created, but Scheme ID was not returned.')
+      }
+
+      response = await submitSchemeDraft(schemeId, data)
     }
 
-    // Submit the newly created Draft.
-    await submitSchemeDraft(schemeId)
-
     await refreshSchemeData()
-
     setEditing(null)
     routerNavigate('/schemes')
 
     notify(
-      targetScheme
-        ? 'New Scheme request submitted for Checker approval. Existing Draft remains unchanged.'
-        : 'Scheme request submitted for Checker approval.',
+      `Scheme submitted successfully. Approval ID: ${
+        response?.approvalId ?? 'Created'
+      }`,
       'success'
     )
   } catch (error) {
     notify(
-      error.message || 'Unable to submit Scheme request.',
+      error.message || 'Unable to submit Scheme for approval.',
       'error'
     )
   }
 }
+
 
   const handleDecision = async decision => {
     if (currentUser?.role !== 'CHECKER') return
@@ -952,7 +971,8 @@ const submit = async (data, targetScheme = editing) => {
 
   // const showHistory = scheme => setHistoryScheme(scheme)
   const showHistory = async scheme => {
-    if (!scheme?.id) {
+    const schemeId = scheme?.id ?? scheme?.schemeId
+    if (!schemeId) {
       notify('Scheme ID is missing. Unable to load history.', 'error')
       return
     }
@@ -963,7 +983,7 @@ const submit = async (data, targetScheme = editing) => {
     setSchemeHistoryLoading(true)
 
     try {
-      const history = await getSchemeHistory(scheme.id)
+      const history = await getSchemeHistory(schemeId)
 
       setSchemeHistoryRecords(
         Array.isArray(history) ? history : []
@@ -1005,176 +1025,28 @@ const submit = async (data, targetScheme = editing) => {
             overlays={
               <>
 
-                <AnimatePresence>
-                  {historyScheme && (
-                    <motion.div
-                      className="modal-backdrop"
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      onMouseDown={() => {
-                        setHistoryScheme(null)
-                        setSchemeHistoryRecords([])
-                      }}
-                    >
-                      <motion.div
-                        className="history-modal"
-                        initial={{ opacity: 0, y: 16, scale: 0.98 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: 10 }}
-                        onMouseDown={event => event.stopPropagation()}
-                      >
-                        <div className="modal-header">
-                          <div>
-                            <div className="eyebrow">AUDIT TRAIL</div>
-                            <h2>Scheme History</h2>
-                            <p>
-                              {historyScheme.name} · {historyScheme.code}
-                            </p>
-                          </div>
+                <LifecycleTrailModal
+                  open={Boolean(historyScheme)}
+                  onClose={() => {
+                    setHistoryScheme(null)
+                    setSchemeHistoryRecords([])
+                    setSchemeHistoryError('')
+                  }}
+                  type="SCHEME"
+                  record={historyScheme}
+                  requests={schemeRequests}
+                  history={schemeHistoryRecords}
+                  loading={schemeHistoryLoading}
+                  error={schemeHistoryError}
+                />
 
-                          <button
-                            className="icon-btn"
-                            onClick={() => {
-                              setHistoryScheme(null)
-                              setSchemeHistoryRecords([])
-                            }}
-                          >
-                            ×
-                          </button>
-                        </div>
-
-                        <div className="history-timeline">
-                          {schemeHistoryLoading ? (
-                            <div className="page-loading-note">
-                              Loading Scheme History...
-                            </div>
-                          ) : schemeHistoryError ? (
-                            <div className="login-error">
-                              {schemeHistoryError}
-                            </div>
-                          ) : schemeHistoryRecords.length === 0 ? (
-                            <div className="empty-state">
-                              <p>No history records found for this scheme.</p>
-                            </div>
-                          ) : (
-                            schemeHistoryRecords.map((item, index) => {
-                              const oldValue = item.oldValue || {}
-                              const newValue = item.newValue || {}
-
-                              const fields = [
-                                ...new Set([
-                                  ...Object.keys(oldValue),
-                                  ...Object.keys(newValue)
-                                ])
-                              ]
-
-                              const changedFields = fields.filter(field =>
-                                JSON.stringify(oldValue[field]) !==
-                                JSON.stringify(newValue[field])
-                              )
-
-                              return (
-                                <div className="timeline-item" key={`${item.referenceNo}-${index}`}>
-                                  <div className="timeline-icon">◷</div>
-
-                                  <div className="timeline-content">
-                                    <b>
-                                      {(item.actionType || 'ACTION')
-                                        .replaceAll('_', ' ')}
-                                    </b>
-
-                                    <p>
-                                      Reference: {item.referenceNo || '-'}
-                                    </p>
-
-                                    <small>
-                                      Performed by: {item.actorId || 'Unknown'}
-                                    </small>
-
-                                    <br />
-
-                                    <small>
-                                      {formatHistoryDate(item.actionAt)}
-                                    </small>
-
-                                    {changedFields.length > 0 && (
-                                      <div className="history-change-details">
-                                        <p><b>Changes</b></p>
-
-                                        {changedFields.map(field => (
-                                          <div
-                                            className="history-change-row"
-                                            key={field}
-                                          >
-                                            <span className="history-field-name">
-                                              {field}
-                                            </span>
-
-                                            <div>
-                                              <small>
-                                                Previous: {
-                                                  oldValue[field] == null
-                                                    ? '-'
-                                                    : String(oldValue[field])
-                                                }
-                                              </small>
-
-                                              <br />
-
-                                              <small>
-                                                Updated: {
-                                                  newValue[field] == null
-                                                    ? '-'
-                                                    : String(newValue[field])
-                                                }
-                                              </small>
-                                            </div>
-                                          </div>
-                                        ))}
-                                      </div>
-                                    )}
-
-                                    {item.remarks && (
-                                      <div className="history-remarks">
-                                        <b>Remarks:</b> {item.remarks}
-                                      </div>
-                                    )}
-                                  </div>
-                                </div>
-                              )
-                            })
-                          )}
-                        </div>
-
-                        <div className="dialog-actions">
-                          <button
-                            className="btn btn-outline"
-                            onClick={() => {
-                              setHistoryScheme(null)
-                              setSchemeHistoryRecords([])
-                            }}
-                          >
-                            Close
-                          </button>
-                        </div>
-                      </motion.div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-
-
-                <AnimatePresence>
-                  {historyCustomer && (
-                    <motion.div className="modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={() => setHistoryCustomer(null)}>
-                      <motion.div className="history-modal" initial={{ opacity: 0, y: 16, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 10 }} onMouseDown={event => event.stopPropagation()}>
-                        <div className="modal-header"><div><div className="eyebrow">AUDIT TRAIL</div><h2>Customer History</h2><p>{historyCustomer.customerName} · {historyCustomer.customerId}</p></div><button className="icon-btn" onClick={() => setHistoryCustomer(null)}>×</button></div>
-                        <div className="history-timeline">{(historyCustomer.history || []).slice().reverse().map((item, index) => <div className="timeline-item" key={index}><div className="timeline-icon">◷</div><div><b>{item.action}</b><p>{item.note || ''}</p><small>{item.by} · {item.date}</small></div></div>)}</div>
-                        <div className="dialog-actions"><button className="btn btn-outline" onClick={() => setHistoryCustomer(null)}>Close</button></div>
-                      </motion.div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                <LifecycleTrailModal
+                  open={Boolean(historyCustomer)}
+                  onClose={() => setHistoryCustomer(null)}
+                  type="CUSTOMER"
+                  record={historyCustomer}
+                  requests={requests}
+                />
 
                 <ConfirmDialog
                   open={Boolean(dialog)}
@@ -1423,7 +1295,7 @@ function SchemeEditRoute({
 
 function SchemeViewRoute({ schemes, currentUser, onBack, onEdit, onHistory }) {
   const { id } = useParams()
-  const scheme = schemes.find(item => item.id === id)
+  const scheme = schemes.find(item => String(item.id ?? item.schemeId) === String(id))
   const [auditInfo, setAuditInfo] = useState({
     createdBy: '',
     createdAt: '',
@@ -1485,7 +1357,7 @@ function SchemeViewRoute({ schemes, currentUser, onBack, onEdit, onHistory }) {
 
 function CustomerEditRoute({ customers, schemes, requests, currentUser, onCancel, onSave, onSubmit, notify }) {
   const { id } = useParams()
-  const customer = customers.find(item => item.id === id)
+  const customer = customers.find(item => String(item.id ?? item.customerId) === String(id))
   if (currentUser?.role !== 'MAKER') return <Navigate to="/checker/schemes" replace />
   if (!customer) return <Navigate to="/customers" replace />
   return <CustomerForm key={customer.id} initial={customer} customers={customers} schemes={schemes} requests={requests} onCancel={onCancel} onSave={data => onSave(data, customer)} onSubmit={data => onSubmit(data, customer)} notify={notify} />
@@ -1493,7 +1365,7 @@ function CustomerEditRoute({ customers, schemes, requests, currentUser, onCancel
 
 function CustomerViewRoute({ customers, currentUser, onBack, onEdit, onHistory, onEndMapping }) {
   const { id } = useParams()
-  const customer = customers.find(item => item.id === id)
+  const customer = customers.find(item => String(item.id ?? item.customerId) === String(id))
   if (currentUser?.role !== 'MAKER') return <Navigate to="/checker/schemes" replace />
   if (!customer) return <Navigate to="/customers" replace />
   return <CustomerView customer={customer} onBack={onBack} onEdit={() => onEdit(customer)} onHistory={onHistory} onEndMapping={onEndMapping} />

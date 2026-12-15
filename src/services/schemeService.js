@@ -274,19 +274,28 @@ export async function createSchemeDraft(scheme) {
 // POST /scheme-master/{id}/submit
 // --------------------------------------------------
 
-export async function submitSchemeDraft(id) {
+
+export async function submitSchemeDraft(id, scheme) {
   try {
+    const payload = {
+      ...toBackendScheme(scheme),
+      id: Number(id),
+      status: 'DRAFT'
+    }
+
     const { data } = await api.post(
-      `/scheme-master/${id}/submit`
+      `/scheme-master/${id}/submit`,
+      payload
     )
 
     return data
   } catch (error) {
     throw new Error(
-      getErrorMessage(error, 'Unable to submit Scheme Draft.')
+      getErrorMessage(error, 'Unable to submit Scheme for approval.')
     )
   }
 }
+
 
 // --------------------------------------------------
 // SUBMIT SCHEME MODIFICATION
