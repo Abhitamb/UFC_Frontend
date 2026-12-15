@@ -39,11 +39,35 @@ export default function SchemeForm({
 }) {
   const editing = Boolean(initial)
 
-  const [form, setForm] = useState(
-    initial
-      ? { ...blank, ...initial, documents: initial.documents || [] }
-      : { ...blank }
-  )
+  // const [form, setForm] = useState(
+  //   initial
+  //     ? { ...blank, ...initial, documents: initial.documents || [] }
+  //     : { ...blank }
+  // )
+  const normalizeDocuments = documents => {
+  if (Array.isArray(documents)) {
+    return documents
+  }
+
+  if (typeof documents === 'string' && documents.trim()) {
+    return documents
+      .split(',')
+      .map(name => name.trim())
+      .filter(Boolean)
+      .map(name => ({
+        name,
+        size: 0
+      }))
+  }
+
+  return []
+}
+
+const [form, setForm] = useState(() => ({
+  ...blank,
+  ...(initial || {}),
+  documents: normalizeDocuments(initial?.documents)
+}))
 
   const [errors, setErrors] = useState({})
   const [touched, setTouched] = useState({})
@@ -114,14 +138,23 @@ export default function SchemeForm({
       return
     }
 
+    // set('documents', [
+    //   ...form.documents,
+    //   ...selected.map(file => ({
+    //     name: file.name,
+    //     size: file.size,
+    //     file
+    //   }))
+    // ])
+
     set('documents', [
-      ...form.documents,
-      ...selected.map(file => ({
-        name: file.name,
-        size: file.size,
-        file
-      }))
-    ])
+  ...normalizeDocuments(form.documents),
+  ...selected.map(file => ({
+    name: file.name,
+    size: file.size,
+    file
+  }))
+])
 
     event.target.value = ''
   }
@@ -174,25 +207,25 @@ export default function SchemeForm({
 
     onSubmit({ ...form, status: 'Pending Approval' })
   }
-  function SchemeEditRoute({
-    schemes,
-    requests,
-    currentUser,
-    onCancel,
-    onSave,
-    onSubmit,
-    notify
-  }) {
-    <SchemeEditRoute
-      schemes={schemes}
-      requests={requests}
-      currentUser={currentUser}
-      onCancel={() => setScreen('list')}
-      onSave={save}
-      onSubmit={submit}
-      notify={notify}
-    />
-  }
+  // function SchemeEditRoute({
+  //   schemes,
+  //   requests,
+  //   currentUser,
+  //   onCancel,
+  //   onSave,
+  //   onSubmit,
+  //   notify
+  // }) {
+  //   <SchemeEditRoute
+  //     schemes={schemes}
+  //     requests={requests}
+  //     currentUser={currentUser}
+  //     onCancel={() => setScreen('list')}
+  //     onSave={save}
+  //     onSubmit={submit}
+  //     notify={notify}
+  //   />
+  // }
 
   const shownError = key => touched[key] ? errors[key] : ''
 
@@ -571,9 +604,11 @@ export default function SchemeForm({
                 <div className="field-error" key={index}>{error}</div>
               ))}
 
-              {form.documents.length > 0 && (
+              {/* {form.documents.length > 0 && ( */}
+              {normalizeDocuments(form.documents).length > 0 && (
                 <div className="file-list">
-                  {form.documents.map((file, index) => (
+                  {/* {form.documents.map((file, index) => ( */}
+                  {normalizeDocuments(form.documents).map((file, index) => (
                     <div className="file-item" key={`${file.name}-${index}`}>
                       <div className="file-icon"><FileText size={18} /></div>
                       <div>

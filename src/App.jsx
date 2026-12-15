@@ -30,6 +30,8 @@ import {
   rejectSchemeRequest
 } from './services/schemeService'
 
+// import { getSchemeHistory } from './services/schemeService'
+
 const CUSTOMER_STORAGE_KEY = 'ufc-customer-master-demo-v1'
 const SESSION_KEY = 'ufc-scheme-master-session-v1'
 
@@ -227,6 +229,64 @@ function schemeValues(scheme = {}) {
     name: scheme.name ?? '', code: scheme.code ?? '', state: scheme.state ?? '',
     central: scheme.central ?? '', description: scheme.description ?? '',
     documents: scheme.documents ?? []
+  }
+}
+
+
+function getSchemeAuditInfo(history = []) {
+  const records = (Array.isArray(history) ? history : [])
+    .map(item => ({
+      ...item,
+      actionType: String(item.actionType ?? item.ACTION_TYPE ?? '').toUpperCase(),
+      actorId: item.actorId ?? item.ACTOR_ID ?? '',
+      actionAt: item.actionAt ?? item.ACTION_AT ?? '',
+      oldValue: item.oldValue ?? item.OLD_VALUE ?? {},
+      newValue: item.newValue ?? item.NEW_VALUE ?? ''
+    }))
+    .map(item => {
+      const parseValue = value => {
+        if (!value) return {}
+        if (typeof value === 'object') return value
+        try { return JSON.parse(value) } catch { return {} }
+      }
+      return {
+        ...item,
+        oldValue: parseValue(item.oldValue),
+        newValue: parseValue(item.newValue)
+      }
+    })
+    .sort((a, b) => new Date(a.actionAt || 0) - new Date(b.actionAt || 0))
+
+  const isApprovalEvent = item => {
+    const oldStatus = String(item.oldValue?.status ?? '').toUpperCase()
+    const newStatus = String(item.newValue?.status ?? '').toUpperCase()
+
+    return (
+      item.actionType.includes('APPROV') ||
+      (
+        ['PENDING', 'PENDING_APPROVAL'].includes(oldStatus) &&
+        ['ACTIVE', 'APPROVED'].includes(newStatus)
+      )
+    )
+  }
+
+  const approvalRecord = [...records].reverse().find(isApprovalEvent)
+
+  const creationRecord = records.find(item => {
+    if (item.actionType !== 'CREATE' || isApprovalEvent(item)) return false
+
+    const oldKeys = Object.keys(item.oldValue || {})
+    const newStatus = String(item.newValue?.status ?? '').toUpperCase()
+
+    return oldKeys.length === 0 ||
+      ['PENDING', 'PENDING_APPROVAL'].includes(newStatus)
+  })
+
+  return {
+    createdBy: creationRecord?.actorId || '',
+    createdAt: creationRecord?.actionAt || '',
+    approvedBy: approvalRecord?.actorId || '',
+    approvedAt: approvalRecord?.actionAt || ''
   }
 }
 
@@ -1269,21 +1329,232 @@ function RouteGuard({ currentUser }) {
   return currentUser ? <Outlet /> : <Navigate to="/login" replace />
 }
 
-function SchemeEditRoute({ schemes, currentUser, onCancel, onSave, onSubmit, notify }) {
+
+function SchemeEditRoute({
+  schemes,
+  currentUser,
+  onCancel,
+  onSave,
+  onSubmit,
+  notify
+}) {
   const { id } = useParams()
-  const scheme = schemes.find(item => item.id === id)
-  if (currentUser?.role !== 'MAKER') return <Navigate to="/checker/schemes" replace />
-  if (!scheme) return <Navigate to="/schemes" replace />
-  return <SchemeForm key={scheme.id} initial={scheme} schemes={schemes} onCancel={onCancel} onSave={data => onSave(data, scheme)} onSubmit={data => onSubmit(data, scheme)} notify={notify} />
+
+  // Match numeric backend IDs with string URL parameters.
+  const scheme = schemes.find(
+    item => String(item.id) === String(id)
+  )
+
+  if (currentUser?.role !== 'MAKER') {
+    return <Navigate to="/checker/schemes" replace />
+  }
+
+  if (!scheme) {
+    return (
+      <div className="page-loading-note">
+        Scheme not found. Please return to Scheme Master.
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={onCancel}
+        >
+          Back to Scheme Master
+        </button>
+      </div>
+    )
+  }
+
+  return (
+    <SchemeForm
+      key={scheme.id}
+      initial={scheme}
+      schemes={schemes}
+      onCancel={onCancel}
+      onSave={data => onSave(data, scheme)}
+      onSubmit={data => onSubmit(data, scheme)}
+      notify={notify}
+    />
+  )
 }
 
-function SchemeViewRoute({ schemes, currentUser, onBack, onEdit, onHistory }) {
+
+
+function SchemeViewRoute({
+  schemes,
+  currentUser,
+  onBack,
+  onEdit,
+  onHistory
+}) {
   const { id } = useParams()
-  const scheme = schemes.find(item => item.id === id)
-  if (currentUser?.role !== 'MAKER') return <Navigate to="/checker/schemes" replace />
-  if (!scheme) return <Navigate to="/schemes" replace />
-  return <SchemeView scheme={scheme} onBack={onBack} onEdit={onEdit} onHistory={onHistory} />
+
+  // Match IDs as strings because URL parameters are always strings.
+  const schemeFromList = schemes.find(
+    item => String(item.id) === String(id)
+  )
+
+  const [fetchedScheme, setFetchedScheme] = useState(null)
+  const [viewLoading, setViewLoading] = useState(false)
+  const [viewError, setViewError] = useState('')
+
+  const [auditInfo, setAuditInfo] = useState({
+    createdBy: '',
+    createdAt: '',
+    approvedBy: '',
+    approvedAt: ''
+  })
+
+  const [auditLoading, setAuditLoading] = useState(true)
+
+  // Load Scheme details from the backend if not available in the list.
+  useEffect(() => {
+    let isCurrent = true
+
+    const loadScheme = async () => {
+      if (!id || currentUser?.role !== 'MAKER') {
+        setViewLoading(false)
+        return
+      }
+
+      if (schemeFromList) {
+        setFetchedScheme(null)
+        setViewError('')
+        setViewLoading(false)
+        return
+      }
+
+      setViewLoading(true)
+      setViewError('')
+
+      try {
+        const response = await getSchemeById(id)
+
+        if (isCurrent) {
+          setFetchedScheme(response)
+        }
+      } catch (error) {
+        console.error('Unable to load Scheme details:', error)
+
+        if (isCurrent) {
+          setViewError(
+            error.message || 'Unable to load Scheme details.'
+          )
+        }
+      } finally {
+        if (isCurrent) {
+          setViewLoading(false)
+        }
+      }
+    }
+
+    loadScheme()
+
+    return () => {
+      isCurrent = false
+    }
+  }, [id, currentUser?.role, schemeFromList])
+
+  // Use the list record first, otherwise use the fetched backend record.
+  const scheme = schemeFromList || fetchedScheme
+
+  // Load Scheme audit information.
+  useEffect(() => {
+    let isCurrent = true
+
+    const loadAuditInformation = async () => {
+      if (!id || currentUser?.role !== 'MAKER') {
+        setAuditLoading(false)
+        return
+      }
+
+      setAuditLoading(true)
+
+      try {
+        const history = await getSchemeHistory(id)
+
+        if (isCurrent) {
+          setAuditInfo(getSchemeAuditInfo(history))
+        }
+      } catch (error) {
+        console.error(
+          'Unable to load Scheme audit information:',
+          error
+        )
+
+        if (isCurrent) {
+          setAuditInfo({
+            createdBy: '',
+            createdAt: '',
+            approvedBy: '',
+            approvedAt: ''
+          })
+        }
+      } finally {
+        if (isCurrent) {
+          setAuditLoading(false)
+        }
+      }
+    }
+
+    loadAuditInformation()
+
+    return () => {
+      isCurrent = false
+    }
+  }, [id, currentUser?.role])
+
+  if (currentUser?.role !== 'MAKER') {
+    return <Navigate to="/checker/schemes" replace />
+  }
+
+  if (viewLoading) {
+    return (
+      <div className="page-loading-note">
+        Loading Scheme details...
+      </div>
+    )
+  }
+
+  if (viewError && !scheme) {
+    return (
+      <section className="view-page">
+        <button className="back-link" onClick={onBack}>
+          <span>←</span> Back to Scheme List
+        </button>
+
+        <div className="empty-state">
+          <h3>Unable to load Scheme details</h3>
+          <p>{viewError}</p>
+          <button className="btn btn-primary" onClick={() => window.location.reload()}>
+            Retry
+          </button>
+        </div>
+      </section>
+    )
+  }
+
+  if (!scheme) {
+    return (
+      <div className="page-loading-note">
+        Scheme details are not available.
+      </div>
+    )
+  }
+
+  return (
+    <SchemeView
+      scheme={{
+        ...scheme,
+        ...auditInfo
+      }}
+      auditLoading={auditLoading}
+      onBack={onBack}
+      onEdit={() => onEdit(scheme)}
+      onHistory={() => onHistory(scheme)}
+    />
+  )
 }
+
 
 function CustomerEditRoute({ customers, schemes, requests, currentUser, onCancel, onSave, onSubmit, notify }) {
   const { id } = useParams()

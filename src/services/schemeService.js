@@ -1,212 +1,383 @@
 
 import api from './api'
 
-/*
- * React Scheme fields -> Backend Scheme DTO fields
- *
- * Unsupported frontend-only fields are deliberately excluded.
- */
-
-export function toBackendScheme(scheme = {}) {
-  const documents = Array.isArray(scheme.documents)
-    ? scheme.documents
-      .map(file => typeof file === 'string' ? file : file?.name)
-      .filter(Boolean)
-      .join(',')
-    : typeof scheme.documents === 'string'
-      ? scheme.documents
-      : ''
-
-  return {
-    schemeMode: scheme.mode || '',
-    pfmsModelType: scheme.mode === 'PFMS' ? (scheme.model || '') : '',
-    schemeType: scheme.mode === 'PFMS' ? (scheme.type || '') : '',
-    schemeName: (scheme.name || '').trim(),
-    schemeCode: (scheme.code || '').trim(),
-    stateContribution: Number(scheme.state || 0),
-    centralContribution: Number(scheme.central || 0),
-    remarks1: scheme.description || '',
-    documentUpload: documents
-  }
-}
-
-/*
- * Backend Scheme DTO -> React Scheme object
- */
-
-export function fromBackendScheme(source = {}) {
-  const scheme = source.scheme || source.data || source
-
-  const rawDocuments =
-    scheme.documentUpload ??
-    scheme.documents ??
-    ''
-
-  const documents = Array.isArray(rawDocuments)
-    ? rawDocuments
-    : String(rawDocuments || '')
-      .split(',')
-      .map(name => name.trim())
-      .filter(Boolean)
-      .map(name => ({ name, size: 0 }))
-
-  return {
-    id: String(scheme.id ?? scheme.schemeId ?? ''),
-    mode: scheme.schemeMode ?? '',
-    model: scheme.pfmsModelType ?? '',
-    type: scheme.schemeType ?? '',
-    name: scheme.schemeName ?? '',
-    code: scheme.schemeCode ?? '',
-    state: scheme.stateContribution ?? '',
-    central: scheme.centralContribution ?? '',
-    description: scheme.remarks1 ?? '',
-    documents,
-    status: normalizeSchemeStatus(scheme.status),
-    customers: [],
-    createdBy: scheme.makerId ?? scheme.createdBy ?? '',
-    createdAt: scheme.createdAt ?? '',
-    approvedBy: scheme.checkerId ?? scheme.approvedBy ?? '',
-    approvedAt: scheme.approvedAt ?? '',
-    history: Array.isArray(scheme.history) ? scheme.history : []
-  }
-}
+// --------------------------------------------------
+// STATUS NORMALIZATION
+// --------------------------------------------------
 
 export function normalizeSchemeStatus(status) {
-  const value = String(status || '').toUpperCase().replaceAll(' ', '_')
+  if (!status) return ''
+
+  const value = String(status).trim().toUpperCase()
 
   const statusMap = {
+    ACTIVE: 'Active',
+    INACTIVE: 'Inactive',
     DRAFT: 'Draft',
     PENDING_APPROVAL: 'Pending Approval',
     PENDING: 'Pending Approval',
-    ACTIVE: 'Active',
     APPROVED: 'Active',
     REJECTED: 'Rejected',
-    INACTIVE: 'Inactive',
-    DISCARDED: 'Discarded',
-    EXPIRED: 'Expired'
+    EXPIRED: 'Expired',
+    DISCARDED: 'Discarded'
   }
 
-  return statusMap[value] || status || 'Draft'
+  return statusMap[value] || status
 }
 
-function extractList(response) {
-  if (Array.isArray(response)) return response
+// --------------------------------------------------
+// BACKEND REQUEST MAPPING
+// --------------------------------------------------
 
-  if (Array.isArray(response?.content)) return response.content
-  if (Array.isArray(response?.data)) return response.data
-  if (Array.isArray(response?.schemes)) return response.schemes
-  if (Array.isArray(response?.items)) return response.items
-  if (Array.isArray(response?.result)) return response.result
+export function toBackendScheme(scheme = {}) {
+  return {
+    schemeMode: scheme.schemeMode ?? scheme.mode ?? '',
+    pfmsModelType: scheme.pfmsModelType ?? scheme.model ?? '',
+    schemeType: scheme.schemeType ?? scheme.type ?? '',
+    schemeName: scheme.schemeName ?? scheme.name ?? '',
+    schemeCode: scheme.schemeCode ?? scheme.code ?? '',
+
+    stateContribution: Number(
+      scheme.stateContribution ?? scheme.state ?? 0
+    ),
+
+    centralContribution: Number(
+      scheme.centralContribution ?? scheme.central ?? 0
+    ),
+
+    description: scheme.description ?? '',
+    financialYear: scheme.financialYear ?? scheme.fy ?? '',
+    effectiveFrom: scheme.effectiveFrom ?? scheme.startDate ?? '',
+    effectiveTo: scheme.effectiveTo ?? scheme.endDate ?? '',
+    componentsApplicable: scheme.componentsApplicable ?? '',
+    budgetControlled: scheme.budgetControlled ?? false
+  }
+}
+
+// --------------------------------------------------
+// BACKEND RESPONSE MAPPING
+// --------------------------------------------------
+
+export function fromBackendScheme(scheme = {}) {
+  const stateContribution =
+    scheme.stateContribution ?? scheme.state ?? 0
+
+  const centralContribution =
+    scheme.centralContribution ?? scheme.central ?? 0
+
+  const schemeMode =
+    scheme.schemeMode ?? scheme.mode ?? ''
+
+  const pfmsModelType =
+    scheme.pfmsModelType ?? scheme.model ?? ''
+
+  const schemeType =
+    scheme.schemeType ?? scheme.type ?? ''
+
+  const schemeName =
+    scheme.schemeName ?? scheme.name ?? ''
+
+  const schemeCode =
+    scheme.schemeCode ?? scheme.code ?? ''
+
+  return {
+    ...scheme,
+
+    id: scheme.id ?? scheme.schemeId ?? '',
+
+    // Scheme identification
+    schemeMode,
+    mode: schemeMode,
+
+    pfmsModelType,
+    model: pfmsModelType,
+
+    schemeType,
+    type: schemeType,
+
+    schemeName,
+    name: schemeName,
+
+    schemeCode,
+    code: schemeCode,
+
+    // Contribution mapping
+    stateContribution,
+    centralContribution,
+
+    // Aliases used by existing frontend components
+    state: stateContribution,
+    central: centralContribution,
+
+    // Other scheme details
+    description: scheme.description ?? '',
+
+    financialYear:
+      scheme.financialYear ?? scheme.fy ?? '',
+
+    effectiveFrom:
+      scheme.effectiveFrom ?? scheme.startDate ?? '',
+
+    effectiveTo:
+      scheme.effectiveTo ?? scheme.endDate ?? '',
+
+    documents:
+      scheme.documents ?? scheme.documentUpload ?? [],
+
+    // Status
+    status: normalizeSchemeStatus(scheme.status)
+  }
+}
+
+// --------------------------------------------------
+// COMMON RESPONSE HELPERS
+// --------------------------------------------------
+
+function extractList(data) {
+  if (Array.isArray(data)) {
+    return data
+  }
+
+  if (Array.isArray(data?.records)) {
+    return data.records
+  }
+
+  if (Array.isArray(data?.data)) {
+    return data.data
+  }
+
+  if (Array.isArray(data?.content)) {
+    return data.content
+  }
 
   return []
 }
 
-/*
- * Scheme Master APIs
- */
+function getErrorMessage(error, fallbackMessage) {
+  return (
+    error?.response?.data?.message ||
+    error?.response?.data?.error ||
+    error?.message ||
+    fallbackMessage
+  )
+}
 
+// --------------------------------------------------
+// GET ALL SCHEMES
+// GET /scheme-master
+// --------------------------------------------------
 
-export const getSchemes = async (filters = {}) => {
-  const response = await api.get('/scheme-master', {
-    params: filters
-  })
+export async function getSchemes() {
+  try {
+    const { data } = await api.get('/scheme-master')
 
-  const result = response.data
-
-  // Backend returns records inside the "records" property.
-  const records = Array.isArray(result)
-    ? result
-    : Array.isArray(result?.records)
-      ? result.records
-      : []
-
-  return {
-    records: records.map(fromBackendScheme),
-    totalElements: result?.totalElements ?? records.length,
-    page: result?.page ?? 0,
-    size: result?.size ?? records.length,
-    totalPages: result?.totalPages ?? 1
+    return {
+      ...data,
+      records: extractList(data).map(fromBackendScheme)
+    }
+  } catch (error) {
+    throw new Error(
+      getErrorMessage(
+        error,
+        'Unable to fetch Scheme Master records.'
+      )
+    )
   }
 }
 
+// --------------------------------------------------
+// GET SCHEME BY ID
+// GET /scheme-master/{id}
+// --------------------------------------------------
 
 export async function getSchemeById(id) {
-  const { data } = await api.get(`/scheme-master/${id}`)
+  try {
+    const { data } = await api.get(`/scheme-master/${id}`)
 
-  return fromBackendScheme(data)
+    const scheme = data?.record ?? data?.data ?? data
+
+    return fromBackendScheme(scheme)
+  } catch (error) {
+    throw new Error(
+      getErrorMessage(
+        error,
+        'Unable to fetch Scheme details.'
+      )
+    )
+  }
 }
+
+// --------------------------------------------------
+// CREATE SCHEME DRAFT
+// POST /scheme-master/draft
+// --------------------------------------------------
 
 export async function createSchemeDraft(scheme) {
-  const { data } = await api.post(
-    '/scheme-master/draft',
-    toBackendScheme(scheme)
-  )
+  try {
+    const payload = toBackendScheme(scheme)
 
-  return data
+    const { data } = await api.post(
+      '/scheme-master/draft',
+      payload
+    )
+
+    return data
+  } catch (error) {
+    throw new Error(
+      getErrorMessage(
+        error,
+        'Unable to create Scheme Draft.'
+      )
+    )
+  }
 }
 
-export async function submitSchemeDraft(id, reason = '') {
-  const { data } = await api.post(
-    `/scheme-master/${id}/submit`,
-    null,
-    {
-      params: reason ? { reason } : {}
-    }
-  )
+// --------------------------------------------------
+// SUBMIT SCHEME DRAFT
+// POST /scheme-master/{id}/submit
+// --------------------------------------------------
 
-  return data
+export async function submitSchemeDraft(id) {
+  try {
+    const { data } = await api.post(
+      `/scheme-master/${id}/submit`
+    )
+
+    return data
+  } catch (error) {
+    throw new Error(
+      getErrorMessage(
+        error,
+        'Unable to submit Scheme Draft.'
+      )
+    )
+  }
 }
 
-export async function submitSchemeModification(id, scheme, reason = '') {
-  const { data } = await api.post(
-    `/scheme-master/${id}/modify`,
-    toBackendScheme(scheme),
-    {
-      params: reason ? { reason } : {}
-    }
-  )
+// --------------------------------------------------
+// SUBMIT SCHEME MODIFICATION
+// POST /scheme-master/{id}/modify
+// --------------------------------------------------
 
-  return data
+export async function submitSchemeModification(id, scheme) {
+  try {
+    const payload = toBackendScheme(scheme)
+
+    const { data } = await api.post(
+      `/scheme-master/${id}/modify`,
+      payload
+    )
+
+    return data
+  } catch (error) {
+    throw new Error(
+      getErrorMessage(
+        error,
+        'Unable to submit Scheme modification.'
+      )
+    )
+  }
 }
+
+// --------------------------------------------------
+// GET PENDING SCHEME APPROVALS
+// GET /scheme-approvals/pending
+// --------------------------------------------------
 
 export async function getPendingSchemeApprovals() {
-  const { data } = await api.get('/scheme-approvals/pending')
+  try {
+    const { data } = await api.get(
+      '/scheme-approvals/pending'
+    )
 
-  return extractList(data)
+    return extractList(data).map(item => ({
+      ...item,
+
+      id: String(
+        item.id ??
+        item.approvalId ??
+        item.requestId ??
+        ''
+      ),
+
+      approvalId:
+        item.approvalId ??
+        item.requestId ??
+        item.id ??
+        '',
+
+      schemeId:
+        item.schemeId ??
+        item.scheme?.id ??
+        item.masterId ??
+        '',
+
+      status: String(
+        item.status ?? 'PENDING_APPROVAL'
+      ).trim().toUpperCase()
+    }))
+  } catch (error) {
+    throw new Error(
+      getErrorMessage(
+        error,
+        'Unable to fetch pending Scheme approvals.'
+      )
+    )
+  }
 }
 
-/*
- * Approval action request bodies must be checked against the
- * running backend Swagger contract before enabling these actions.
- */
+// --------------------------------------------------
+// APPROVE SCHEME REQUEST
+// --------------------------------------------------
 
-export async function approveSchemeRequest(approvalId, remarks = '') {
-  const { data } = await api.post(
-    `/scheme-approvals/${approvalId}/approve`,
-    remarks ? { remarks } : {}
-  )
+export async function approveSchemeRequest(id, remarks = '') {
+  try {
+    const { data } = await api.post(
+      `/scheme-approvals/${id}/approve`,
+      { remarks }
+    )
 
-  return data
+    return data
+  } catch (error) {
+    throw new Error(
+      getErrorMessage(
+        error,
+        'Unable to approve Scheme request.'
+      )
+    )
+  }
 }
 
-export async function rejectSchemeRequest(approvalId, remarks) {
-  const { data } = await api.post(
-    `/scheme-approvals/${approvalId}/reject`,
-    { remarks }
-  )
+// --------------------------------------------------
+// REJECT SCHEME REQUEST
+// --------------------------------------------------
 
-  return data
+export async function rejectSchemeRequest(id, remarks) {
+  try {
+    const { data } = await api.post(
+      `/scheme-approvals/${id}/reject`,
+      { remarks }
+    )
+
+    return data
+  } catch (error) {
+    throw new Error(
+      getErrorMessage(
+        error,
+        'Unable to reject Scheme request.'
+      )
+    )
+  }
 }
 
-// export async function getSchemeHistory(id) {
-//   const { data } = await api.get(`/scheme-master/${id}/history`)
-
-//   return data
-// }
-
+// --------------------------------------------------
+// HISTORY VALUE PARSER
+// --------------------------------------------------
 
 function parseHistoryValue(value) {
-  if (!value) return {}
+  if (!value) {
+    return {}
+  }
 
   if (typeof value === 'object') {
     return value
@@ -219,26 +390,63 @@ function parseHistoryValue(value) {
   }
 }
 
+// --------------------------------------------------
+// GET SCHEME HISTORY
+// GET /scheme-master/{id}/history
+// --------------------------------------------------
+
 export async function getSchemeHistory(id) {
-  const { data } = await api.get(`/scheme-master/${id}/history`)
+  try {
+    const { data } = await api.get(
+      `/scheme-master/${id}/history`
+    )
 
-  const records = Array.isArray(data)
-    ? data
-    : Array.isArray(data?.records)
-      ? data.records
-      : []
+    const records = Array.isArray(data)
+      ? data
+      : Array.isArray(data?.records)
+        ? data.records
+        : []
 
-  return records.map(item => ({
-    referenceNo: item.REFERENCE_NO ?? item.referenceNo ?? '',
-    actionType: item.ACTION_TYPE ?? item.actionType ?? '',
-    actorId: item.ACTOR_ID ?? item.actorId ?? '',
-    actionAt: item.ACTION_AT ?? item.actionAt ?? '',
-    oldValue: parseHistoryValue(
-      item.OLD_VALUE ?? item.oldValue
-    ),
-    newValue: parseHistoryValue(
-      item.NEW_VALUE ?? item.newValue
-    ),
-    remarks: item.REMARKS ?? item.remarks ?? ''
-  }))
+    return records.map(item => ({
+      referenceNo:
+        item.REFERENCE_NO ??
+        item.referenceNo ??
+        '',
+
+      actionType:
+        item.ACTION_TYPE ??
+        item.actionType ??
+        '',
+
+      actorId:
+        item.ACTOR_ID ??
+        item.actorId ??
+        '',
+
+      actionAt:
+        item.ACTION_AT ??
+        item.actionAt ??
+        '',
+
+      oldValue: parseHistoryValue(
+        item.OLD_VALUE ?? item.oldValue
+      ),
+
+      newValue: parseHistoryValue(
+        item.NEW_VALUE ?? item.newValue
+      ),
+
+      remarks:
+        item.REMARKS ??
+        item.remarks ??
+        ''
+    }))
+  } catch (error) {
+    throw new Error(
+      getErrorMessage(
+        error,
+        'Unable to fetch Scheme history.'
+      )
+    )
+  }
 }
