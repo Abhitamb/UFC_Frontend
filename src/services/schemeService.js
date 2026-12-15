@@ -26,6 +26,19 @@ export function normalizeSchemeStatus(status) {
 }
 
 // --------------------------------------------------
+// ERROR MESSAGE HELPER
+// --------------------------------------------------
+
+function getErrorMessage(error, fallbackMessage = 'Something went wrong.') {
+  return (
+    error?.response?.data?.message ||
+    error?.response?.data?.error ||
+    error?.message ||
+    fallbackMessage
+  )
+}
+
+// --------------------------------------------------
 // BACKEND REQUEST MAPPING
 // --------------------------------------------------
 
@@ -85,7 +98,6 @@ export function fromBackendScheme(scheme = {}) {
 
     id: scheme.id ?? scheme.schemeId ?? '',
 
-    // Scheme identification
     schemeMode,
     mode: schemeMode,
 
@@ -101,15 +113,12 @@ export function fromBackendScheme(scheme = {}) {
     schemeCode,
     code: schemeCode,
 
-    // Contribution mapping
     stateContribution,
     centralContribution,
 
-    // Aliases used by existing frontend components
     state: stateContribution,
     central: centralContribution,
 
-    // Other scheme details
     description: scheme.description ?? '',
 
     financialYear:
@@ -124,56 +133,90 @@ export function fromBackendScheme(scheme = {}) {
     documents:
       scheme.documents ?? scheme.documentUpload ?? [],
 
-    // Status
     status: normalizeSchemeStatus(scheme.status)
   }
 }
 
 // --------------------------------------------------
-// COMMON RESPONSE HELPERS
+// RESPONSE EXTRACTION
+// Supports:
+// 1. Direct array
+// 2. { records: [] }
+// 3. { data: [] }
+// 4. { data: { records: [] } }
+// 5. { data: { content: [] } }
 // --------------------------------------------------
 
-function extractList(data) {
-  if (Array.isArray(data)) {
-    return data
+function extractList(response) {
+  if (Array.isArray(response)) {
+    return response
   }
 
-  if (Array.isArray(data?.records)) {
-    return data.records
+  if (Array.isArray(response?.records)) {
+    return response.records
   }
 
-  if (Array.isArray(data?.data)) {
-    return data.data
+  if (Array.isArray(response?.content)) {
+    return response.content
   }
 
-  if (Array.isArray(data?.content)) {
-    return data.content
+  if (Array.isArray(response?.data)) {
+    return response.data
+  }
+
+  if (Array.isArray(response?.data?.records)) {
+    return response.data.records
+  }
+
+  if (Array.isArray(response?.data?.content)) {
+    return response.data.content
   }
 
   return []
 }
 
-function getErrorMessage(error, fallbackMessage) {
-  return (
-    error?.response?.data?.message ||
-    error?.response?.data?.error ||
-    error?.message ||
-    fallbackMessage
-  )
-}
-
 // --------------------------------------------------
-// GET ALL SCHEMES
+// GET ALL SCHEMES - PAGINATION SUPPORT
 // GET /scheme-master
 // --------------------------------------------------
 
-export async function getSchemes() {
+export async function getSchemes(page = 0, size = 10) {
   try {
-    const { data } = await api.get('/scheme-master')
+    const { data } = await api.get('/scheme-master', {
+      params: {
+        page,
+        size
+      }
+    })
+
+    const records = extractList(data)
+
+    // Supports both direct pagination and nested pagination.
+    const pagination = data?.data &&
+      !Array.isArray(data.data) &&
+      typeof data.data === 'object'
+      ? data.data
+      : data
 
     return {
-      ...data,
-      records: extractList(data).map(fromBackendScheme)
+      records: records.map(fromBackendScheme),
+
+      totalElements: Number(
+        pagination?.totalElements ?? records.length
+      ),
+
+      page: Number(
+        pagination?.page ?? page
+      ),
+
+      size: Number(
+        pagination?.size ?? size
+      ),
+
+      totalPages: Number(
+        pagination?.totalPages ??
+        (records.length ? 1 : 0)
+      )
     }
   } catch (error) {
     throw new Error(
@@ -199,10 +242,7 @@ export async function getSchemeById(id) {
     return fromBackendScheme(scheme)
   } catch (error) {
     throw new Error(
-      getErrorMessage(
-        error,
-        'Unable to fetch Scheme details.'
-      )
+      getErrorMessage(error, 'Unable to fetch Scheme details.')
     )
   }
 }
@@ -224,10 +264,7 @@ export async function createSchemeDraft(scheme) {
     return data
   } catch (error) {
     throw new Error(
-      getErrorMessage(
-        error,
-        'Unable to create Scheme Draft.'
-      )
+      getErrorMessage(error, 'Unable to create Scheme Draft.')
     )
   }
 }
@@ -246,10 +283,7 @@ export async function submitSchemeDraft(id) {
     return data
   } catch (error) {
     throw new Error(
-      getErrorMessage(
-        error,
-        'Unable to submit Scheme Draft.'
-      )
+      getErrorMessage(error, 'Unable to submit Scheme Draft.')
     )
   }
 }
@@ -271,10 +305,7 @@ export async function submitSchemeModification(id, scheme) {
     return data
   } catch (error) {
     throw new Error(
-      getErrorMessage(
-        error,
-        'Unable to submit Scheme modification.'
-      )
+      getErrorMessage(error, 'Unable to submit Scheme modification.')
     )
   }
 }
@@ -286,9 +317,7 @@ export async function submitSchemeModification(id, scheme) {
 
 export async function getPendingSchemeApprovals() {
   try {
-    const { data } = await api.get(
-      '/scheme-approvals/pending'
-    )
+    const { data } = await api.get('/scheme-approvals/pending')
 
     return extractList(data).map(item => ({
       ...item,
@@ -318,10 +347,7 @@ export async function getPendingSchemeApprovals() {
     }))
   } catch (error) {
     throw new Error(
-      getErrorMessage(
-        error,
-        'Unable to fetch pending Scheme approvals.'
-      )
+      getErrorMessage(error, 'Unable to fetch pending Scheme approvals.')
     )
   }
 }
@@ -340,10 +366,7 @@ export async function approveSchemeRequest(id, remarks = '') {
     return data
   } catch (error) {
     throw new Error(
-      getErrorMessage(
-        error,
-        'Unable to approve Scheme request.'
-      )
+      getErrorMessage(error, 'Unable to approve Scheme request.')
     )
   }
 }
@@ -362,10 +385,7 @@ export async function rejectSchemeRequest(id, remarks) {
     return data
   } catch (error) {
     throw new Error(
-      getErrorMessage(
-        error,
-        'Unable to reject Scheme request.'
-      )
+      getErrorMessage(error, 'Unable to reject Scheme request.')
     )
   }
 }
@@ -405,7 +425,9 @@ export async function getSchemeHistory(id) {
       ? data
       : Array.isArray(data?.records)
         ? data.records
-        : []
+        : Array.isArray(data?.data)
+          ? data.data
+          : []
 
     return records.map(item => ({
       referenceNo:
@@ -443,10 +465,7 @@ export async function getSchemeHistory(id) {
     }))
   } catch (error) {
     throw new Error(
-      getErrorMessage(
-        error,
-        'Unable to fetch Scheme history.'
-      )
+      getErrorMessage(error, 'Unable to fetch Scheme history.')
     )
   }
 }

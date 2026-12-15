@@ -30,8 +30,6 @@ import {
   rejectSchemeRequest
 } from './services/schemeService'
 
-// import { getSchemeHistory } from './services/schemeService'
-
 const CUSTOMER_STORAGE_KEY = 'ufc-customer-master-demo-v1'
 const SESSION_KEY = 'ufc-scheme-master-session-v1'
 
@@ -524,57 +522,103 @@ function AppContent() {
     routerNavigate('/schemes/new')
   }
 
-  const edit = scheme => {
-    if (currentUser?.role !== 'MAKER') return
-    setEditing(scheme)
-    routerNavigate(`/schemes/${scheme.id}/edit`)
+  // const edit = scheme => {
+  //   if (currentUser?.role !== 'MAKER') return
+  //   setEditing(scheme)
+  //   routerNavigate(`/schemes/${scheme.id}/edit`)
+  // }
+const edit = scheme => {
+  if (currentUser?.role !== 'MAKER') return
+
+  const schemeId = scheme?.id ?? scheme?.schemeId
+
+  if (!schemeId) {
+    notify('Scheme ID is missing. Unable to edit this Scheme.', 'error')
+    return
   }
 
+  setEditing(scheme)
+  routerNavigate(`/schemes/${schemeId}/edit`)
+}
   const view = scheme => {
     if (currentUser?.role !== 'MAKER') return
     setSelected(scheme)
     routerNavigate(`/schemes/${scheme.id}`)
   }
+  const getCreatedSchemeId = response => {
+  return (
+    response?.schemeId ??
+    response?.scheme?.id ??
+    response?.data?.schemeId ??
+    response?.data?.scheme?.id ??
+    response?.id ??
+    response?.data?.id ??
+    response?.data?.data?.schemeId ??
+    response?.data?.data?.id
+  )
+}
+const save = async (data, targetScheme = editing) => {
+  if (currentUser?.role !== 'MAKER') return
 
-  const save = async (data, targetScheme = editing) => {
-    if (currentUser?.role !== 'MAKER') return
-    if (targetScheme) {
-      notify('The backend does not currently expose an endpoint to update an existing Scheme Draft. No changes were saved.', 'error')
-      return
-    }
-    try {
-      await createSchemeDraft(data)
-      await refreshSchemeData()
-      setScreen('list')
-      notify('Scheme Draft saved successfully.')
-    } catch (error) {
-      notify(error.message || 'Unable to save Scheme Draft.', 'error')
-    }
-  }
+  try {
+    // Create a new Draft instead of updating the existing Draft.
+    await createSchemeDraft(data)
 
-  const submit = async (data, targetScheme = editing) => {
-    if (currentUser?.role !== 'MAKER') return
-    try {
-      if (targetScheme) {
-        if (String(targetScheme.status).toLowerCase() === 'draft') {
-          throw new Error('The backend does not provide an endpoint to update an existing Draft. Please create a new Scheme request; the existing Draft has not been changed.')
-        }
-        await submitSchemeModification(targetScheme.id, data)
-      } else {
-        const created = await createSchemeDraft(data)
-        const schemeId = created?.schemeId ?? created?.scheme?.id ?? created?.data?.schemeId
-        if (schemeId === undefined || schemeId === null || schemeId === '') {
-          throw new Error('Draft was created, but the response did not include its Scheme ID. Please refresh the Scheme List and submit the Draft from there.')
-        }
-        await submitSchemeDraft(schemeId)
-      }
-      await refreshSchemeData()
-      setScreen('list')
-      notify('Scheme request submitted for Checker approval.', 'info')
-    } catch (error) {
-      notify(error.message || 'Unable to submit Scheme request.', 'error')
-    }
+    await refreshSchemeData()
+
+    setEditing(null)
+    routerNavigate('/schemes')
+
+    notify(
+      targetScheme
+        ? 'New Scheme Draft created successfully. Existing Draft remains unchanged.'
+        : 'Scheme Draft saved successfully.',
+      'success'
+    )
+  } catch (error) {
+    notify(
+      error.message || 'Unable to save Scheme Draft.',
+      'error'
+    )
   }
+}
+const submit = async (data, targetScheme = editing) => {
+  if (currentUser?.role !== 'MAKER') return
+
+  try {
+    // Create a new Draft.
+    const created = await createSchemeDraft(data)
+
+    // Get the newly generated Scheme ID.
+    const schemeId = getCreatedSchemeId(created)
+
+    if (!schemeId) {
+      throw new Error(
+        'Scheme Draft was created, but its Scheme ID was not returned. Please check the Scheme List.'
+      )
+    }
+
+    // Submit the newly created Draft.
+    await submitSchemeDraft(schemeId)
+
+    await refreshSchemeData()
+
+    setEditing(null)
+    routerNavigate('/schemes')
+
+    notify(
+      targetScheme
+        ? 'New Scheme request submitted for Checker approval. Existing Draft remains unchanged.'
+        : 'Scheme request submitted for Checker approval.',
+      'success'
+    )
+  } catch (error) {
+    notify(
+      error.message || 'Unable to submit Scheme request.',
+      'error'
+    )
+  }
+}
 
   const handleDecision = async decision => {
     if (currentUser?.role !== 'CHECKER') return
@@ -1329,9 +1373,9 @@ function RouteGuard({ currentUser }) {
   return currentUser ? <Outlet /> : <Navigate to="/login" replace />
 }
 
-
+// function SchemeEditRoute({ schemes, currentUser, onCancel, onSave, onSubmit, notify }) {}
 function SchemeEditRoute({
-  schemes,
+  schemes = [],
   currentUser,
   onCancel,
   onSave,
@@ -1340,9 +1384,8 @@ function SchemeEditRoute({
 }) {
   const { id } = useParams()
 
-  // Match numeric backend IDs with string URL parameters.
-  const scheme = schemes.find(
-    item => String(item.id) === String(id)
+  const scheme = schemes.find(item =>
+    String(item.id ?? item.schemeId) === String(id)
   )
 
   if (currentUser?.role !== 'MAKER') {
@@ -1352,7 +1395,8 @@ function SchemeEditRoute({
   if (!scheme) {
     return (
       <div className="page-loading-note">
-        Scheme not found. Please return to Scheme Master.
+        <p>Scheme not found. Please return to Scheme Master.</p>
+
         <button
           type="button"
           className="btn btn-secondary"
@@ -1366,7 +1410,7 @@ function SchemeEditRoute({
 
   return (
     <SchemeForm
-      key={scheme.id}
+      key={scheme.id ?? scheme.schemeId}
       initial={scheme}
       schemes={schemes}
       onCancel={onCancel}
@@ -1377,87 +1421,17 @@ function SchemeEditRoute({
   )
 }
 
-
-
-function SchemeViewRoute({
-  schemes,
-  currentUser,
-  onBack,
-  onEdit,
-  onHistory
-}) {
+function SchemeViewRoute({ schemes, currentUser, onBack, onEdit, onHistory }) {
   const { id } = useParams()
-
-  // Match IDs as strings because URL parameters are always strings.
-  const schemeFromList = schemes.find(
-    item => String(item.id) === String(id)
-  )
-
-  const [fetchedScheme, setFetchedScheme] = useState(null)
-  const [viewLoading, setViewLoading] = useState(false)
-  const [viewError, setViewError] = useState('')
-
+  const scheme = schemes.find(item => item.id === id)
   const [auditInfo, setAuditInfo] = useState({
     createdBy: '',
     createdAt: '',
     approvedBy: '',
     approvedAt: ''
   })
-
   const [auditLoading, setAuditLoading] = useState(true)
 
-  // Load Scheme details from the backend if not available in the list.
-  useEffect(() => {
-    let isCurrent = true
-
-    const loadScheme = async () => {
-      if (!id || currentUser?.role !== 'MAKER') {
-        setViewLoading(false)
-        return
-      }
-
-      if (schemeFromList) {
-        setFetchedScheme(null)
-        setViewError('')
-        setViewLoading(false)
-        return
-      }
-
-      setViewLoading(true)
-      setViewError('')
-
-      try {
-        const response = await getSchemeById(id)
-
-        if (isCurrent) {
-          setFetchedScheme(response)
-        }
-      } catch (error) {
-        console.error('Unable to load Scheme details:', error)
-
-        if (isCurrent) {
-          setViewError(
-            error.message || 'Unable to load Scheme details.'
-          )
-        }
-      } finally {
-        if (isCurrent) {
-          setViewLoading(false)
-        }
-      }
-    }
-
-    loadScheme()
-
-    return () => {
-      isCurrent = false
-    }
-  }, [id, currentUser?.role, schemeFromList])
-
-  // Use the list record first, otherwise use the fetched backend record.
-  const scheme = schemeFromList || fetchedScheme
-
-  // Load Scheme audit information.
   useEffect(() => {
     let isCurrent = true
 
@@ -1468,19 +1442,13 @@ function SchemeViewRoute({
       }
 
       setAuditLoading(true)
-
       try {
         const history = await getSchemeHistory(id)
-
         if (isCurrent) {
           setAuditInfo(getSchemeAuditInfo(history))
         }
       } catch (error) {
-        console.error(
-          'Unable to load Scheme audit information:',
-          error
-        )
-
+        console.error('Unable to load Scheme audit information:', error)
         if (isCurrent) {
           setAuditInfo({
             createdBy: '',
@@ -1490,9 +1458,7 @@ function SchemeViewRoute({
           })
         }
       } finally {
-        if (isCurrent) {
-          setAuditLoading(false)
-        }
+        if (isCurrent) setAuditLoading(false)
       }
     }
 
@@ -1503,58 +1469,19 @@ function SchemeViewRoute({
     }
   }, [id, currentUser?.role])
 
-  if (currentUser?.role !== 'MAKER') {
-    return <Navigate to="/checker/schemes" replace />
-  }
-
-  if (viewLoading) {
-    return (
-      <div className="page-loading-note">
-        Loading Scheme details...
-      </div>
-    )
-  }
-
-  if (viewError && !scheme) {
-    return (
-      <section className="view-page">
-        <button className="back-link" onClick={onBack}>
-          <span>←</span> Back to Scheme List
-        </button>
-
-        <div className="empty-state">
-          <h3>Unable to load Scheme details</h3>
-          <p>{viewError}</p>
-          <button className="btn btn-primary" onClick={() => window.location.reload()}>
-            Retry
-          </button>
-        </div>
-      </section>
-    )
-  }
-
-  if (!scheme) {
-    return (
-      <div className="page-loading-note">
-        Scheme details are not available.
-      </div>
-    )
-  }
+  if (currentUser?.role !== 'MAKER') return <Navigate to="/checker/schemes" replace />
+  if (!scheme) return <Navigate to="/schemes" replace />
 
   return (
     <SchemeView
-      scheme={{
-        ...scheme,
-        ...auditInfo
-      }}
+      scheme={{ ...scheme, ...auditInfo }}
       auditLoading={auditLoading}
       onBack={onBack}
-      onEdit={() => onEdit(scheme)}
-      onHistory={() => onHistory(scheme)}
+      onEdit={onEdit}
+      onHistory={onHistory}
     />
   )
 }
-
 
 function CustomerEditRoute({ customers, schemes, requests, currentUser, onCancel, onSave, onSubmit, notify }) {
   const { id } = useParams()

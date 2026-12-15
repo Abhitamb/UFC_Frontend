@@ -18,6 +18,29 @@ import {
 
 import Badge from './Badge'
 
+const normalizeStatus = status =>
+  String(status || '')
+    .trim()
+    .toUpperCase()
+    .replaceAll(' ', '_')
+
+const getStatusLabel = status => {
+  const normalized = normalizeStatus(status)
+
+  const labels = {
+    ACTIVE: 'Active',
+    PENDING_APPROVAL: 'Pending Approval',
+    PENDING: 'Pending Approval',
+    DRAFT: 'Draft',
+    INACTIVE: 'Inactive',
+    EXPIRED: 'Expired',
+    REJECTED: 'Rejected',
+    DISCARDED: 'Discarded'
+  }
+
+  return labels[normalized] || status || '—'
+}
+
 export default function CustomerList({
   customers = [],
   schemes = [],
@@ -27,13 +50,13 @@ export default function CustomerList({
   onEdit,
   onHistory,
   onDeactivate,
-  onDiscardDraft
+  onDiscardDraft,
+  onRefresh
 }) {
   const [filters, setFilters] = useState({
     customerId: '',
     customerName: '',
     contactPerson: '',
-    scheme: 'All',
     status: 'All'
   })
 
@@ -41,38 +64,34 @@ export default function CustomerList({
     customerId: '',
     customerName: '',
     contactPerson: '',
-    scheme: 'All',
     status: 'All'
   })
 
   const [page, setPage] = useState(1)
   const pageSize = 7
 
-  // ------------------------------------------
-  // Safe data
-  // ------------------------------------------
+  const safeCustomers = Array.isArray(customers)
+    ? customers
+    : []
 
-  const safeCustomers = Array.isArray(customers) ? customers : []
-  const safeSchemes = Array.isArray(schemes) ? schemes : []
-  const safeRequests = Array.isArray(requests) ? requests : []
+  const safeRequests = Array.isArray(requests)
+    ? requests
+    : []
 
   // ------------------------------------------
-  // Pending customer rows
+  // Customer records
   // ------------------------------------------
 
   const displayCustomers = useMemo(() => {
     const pendingRequests = safeRequests.filter(request =>
       request?.masterType === 'CUSTOMER' &&
-      ['PENDING_APPROVAL', 'Pending Approval'].includes(request?.status)
+      normalizeStatus(request?.status) === 'PENDING_APPROVAL'
     )
 
     const pendingRows = pendingRequests
-      .filter(request => {
-        const oldValues = request.oldValues || {}
-
-        // Only show new customer creation requests here.
-        return Object.keys(oldValues).length === 0
-      })
+      .filter(request =>
+        Object.keys(request.oldValues || {}).length === 0
+      )
       .map(request => {
         const proposed =
           request.proposedValues?.customer ||
@@ -81,7 +100,12 @@ export default function CustomerList({
 
         return {
           ...proposed,
-          id: proposed.id || request.requestId || request.id,
+          id:
+            proposed.internalId ||
+            proposed.id ||
+            request.customerInternalId ||
+            request.requestId ||
+            request.id,
           customerId:
             proposed.customerId ||
             request.customerId ||
@@ -92,10 +116,16 @@ export default function CustomerList({
             '—',
           contactPersonName:
             proposed.contactPersonName || '—',
-          mobile: proposed.mobile || '—',
-          email: proposed.email || '—',
-          mappings: proposed.mappings || [],
-          status: 'Pending Approval',
+          mobile:
+            proposed.contactMobile ||
+            proposed.mobile ||
+            '—',
+          email:
+            proposed.contactEmail ||
+            proposed.email ||
+            '—',
+          mappings: [],
+          status: 'PENDING_APPROVAL',
           isPendingRequest: true,
           requestId: request.requestId || request.id
         }
@@ -103,7 +133,8 @@ export default function CustomerList({
 
     const uniquePendingRows = pendingRows.filter(pending =>
       !safeCustomers.some(customer =>
-        customer.customerId === pending.customerId &&
+        String(customer.customerId) ===
+        String(pending.customerId) &&
         pending.customerId !== 'Pending ID'
       )
     )
@@ -112,46 +143,43 @@ export default function CustomerList({
   }, [safeCustomers, safeRequests])
 
   // ------------------------------------------
-  // Apply search and filters
+  // Search and filters
   // ------------------------------------------
 
   const filtered = useMemo(() => {
     return displayCustomers.filter(customer => {
-      const mapped = (customer.mappings || []).filter(
-        mapping => mapping.status !== 'ENDED'
-      )
-
-      const matchesCustomerId = String(
+      const customerId = String(
         customer.customerId || ''
-      )
-        .toLowerCase()
-        .includes(applied.customerId.toLowerCase())
+      ).toLowerCase()
 
-      const matchesCustomerName = String(
+      const customerName = String(
         customer.customerName || ''
-      )
-        .toLowerCase()
-        .includes(applied.customerName.toLowerCase())
+      ).toLowerCase()
 
-      const matchesContactPerson = String(
+      const contactPerson = String(
         customer.contactPersonName || ''
-      )
-        .toLowerCase()
-        .includes(applied.contactPerson.toLowerCase())
+      ).toLowerCase()
 
-      const matchesScheme =
-        applied.scheme === 'All' ||
-        mapped.some(mapping => mapping.schemeId === applied.scheme)
+      const matchesCustomerId = customerId.includes(
+        applied.customerId.trim().toLowerCase()
+      )
+
+      const matchesCustomerName = customerName.includes(
+        applied.customerName.trim().toLowerCase()
+      )
+
+      const matchesContactPerson = contactPerson.includes(
+        applied.contactPerson.trim().toLowerCase()
+      )
 
       const matchesStatus =
         applied.status === 'All' ||
-        customer.status === applied.status
+        normalizeStatus(customer.status) === applied.status
 
       return (
         matchesCustomerId &&
         matchesCustomerName &&
         matchesContactPerson &&
-        matchesScheme &&
         matchesStatus
       )
     })
@@ -189,7 +217,6 @@ export default function CustomerList({
       customerId: '',
       customerName: '',
       contactPerson: '',
-      scheme: 'All',
       status: 'All'
     }
 
@@ -221,14 +248,11 @@ export default function CustomerList({
     const lines = filtered.map(customer => [
       customer.customerId,
       customer.customerName,
-      (customer.mappings || [])
-        .filter(mapping => mapping.status !== 'ENDED')
-        .map(mapping => mapping.schemeName)
-        .join('; '),
+      '',
       customer.contactPersonName,
       customer.mobile,
       customer.email,
-      customer.status
+      getStatusLabel(customer.status)
     ])
 
     const csv = [headers, ...lines]
@@ -260,23 +284,14 @@ export default function CustomerList({
   // ------------------------------------------
 
   const activeCount = safeCustomers.filter(
-    customer => customer.status === 'Active'
+    customer =>
+      normalizeStatus(customer.status) === 'ACTIVE'
   ).length
 
-  const pendingCount = safeRequests.filter(
-    request =>
-      request.masterType === 'CUSTOMER' &&
-      ['PENDING_APPROVAL', 'Pending Approval'].includes(request.status)
+  const pendingCount = safeCustomers.filter(
+    customer =>
+      normalizeStatus(customer.status) === 'PENDING_APPROVAL'
   ).length
-
-  const mappingCount = safeCustomers.reduce(
-    (sum, customer) =>
-      sum +
-      (customer.mappings || []).filter(
-        mapping => mapping.status !== 'ENDED'
-      ).length,
-    0
-  )
 
   // ------------------------------------------
   // UI
@@ -285,7 +300,6 @@ export default function CustomerList({
   return (
     <section className="page-section customer-page">
 
-      {/* Page Heading */}
       <div className="page-heading">
         <div>
           <div className="eyebrow">MASTER MANAGEMENT</div>
@@ -306,6 +320,7 @@ export default function CustomerList({
       </div>
 
       {/* Summary Cards */}
+
       <div className="summary-strip">
         <Summary
           icon={<UserRound size={18} />}
@@ -331,12 +346,13 @@ export default function CustomerList({
         <Summary
           icon={<SlidersHorizontal size={18} />}
           label="Scheme Mappings"
-          value={mappingCount}
+          value="—"
           tone="slate"
         />
       </div>
 
       {/* Search and Filter */}
+
       <div className="panel search-panel">
 
         <div className="panel-title">
@@ -360,7 +376,9 @@ export default function CustomerList({
             <label>Customer ID</label>
             <input
               value={filters.customerId}
-              onChange={e => update('customerId', e.target.value)}
+              onChange={e =>
+                update('customerId', e.target.value)
+              }
               placeholder="Search Customer ID"
             />
           </div>
@@ -369,7 +387,9 @@ export default function CustomerList({
             <label>Customer Name</label>
             <input
               value={filters.customerName}
-              onChange={e => update('customerName', e.target.value)}
+              onChange={e =>
+                update('customerName', e.target.value)
+              }
               placeholder="Search Customer Name"
             />
           </div>
@@ -378,38 +398,31 @@ export default function CustomerList({
             <label>Contact Person</label>
             <input
               value={filters.contactPerson}
-              onChange={e => update('contactPerson', e.target.value)}
+              onChange={e =>
+                update('contactPerson', e.target.value)
+              }
               placeholder="Search Contact Person"
             />
-          </div>
-
-          <div className="filter-field">
-            <label>Mapped Scheme</label>
-            <select
-              value={filters.scheme}
-              onChange={e => update('scheme', e.target.value)}
-            >
-              <option value="All">All Schemes</option>
-
-              {safeSchemes.map(scheme => (
-                <option key={scheme.id} value={scheme.id}>
-                  {scheme.name}
-                </option>
-              ))}
-            </select>
           </div>
 
           <div className="filter-field">
             <label>Status</label>
             <select
               value={filters.status}
-              onChange={e => update('status', e.target.value)}
+              onChange={e =>
+                update('status', e.target.value)
+              }
             >
-              <option value="All">All</option>
-              <option value="Active">Active</option>
-              <option value="Pending Approval">Pending Approval</option>
-              <option value="Draft">Draft</option>
-              <option value="Inactive">Inactive</option>
+              <option value="All">All Statuses</option>
+              <option value="ACTIVE">Active</option>
+              <option value="PENDING_APPROVAL">
+                Pending Approval
+              </option>
+              <option value="DRAFT">Draft</option>
+              <option value="INACTIVE">Inactive</option>
+              <option value="REJECTED">Rejected</option>
+              <option value="EXPIRED">Expired</option>
+              <option value="DISCARDED">Discarded</option>
             </select>
           </div>
 
@@ -417,8 +430,8 @@ export default function CustomerList({
 
         <div className="filter-actions">
           <span className="filter-note">
-            Search by Customer ID, Customer Name, Contact Person,
-            mapped Scheme or Status.
+            Search by Customer ID, Customer Name, Contact Person
+            or Status.
           </span>
 
           <button
@@ -432,6 +445,7 @@ export default function CustomerList({
       </div>
 
       {/* Customer Table */}
+
       <div className="panel table-panel">
 
         <div className="panel-title table-title">
@@ -439,13 +453,25 @@ export default function CustomerList({
             <div>
               <h2>Customer List</h2>
               <p>
-                Customer profile is stored once, regardless of
-                mapped Schemes.
+                Customer records loaded from the backend.
+                Scheme mapping information is not currently
+                available through the Customer search API.
               </p>
             </div>
           </div>
 
           <div className="table-tools">
+
+            <button
+              className="btn btn-outline btn-sm"
+              onClick={onRefresh}
+              disabled={!onRefresh}
+              title="Refresh Customer List"
+            >
+              <RefreshCw size={15} />
+              Refresh
+            </button>
+
             <button
               className="btn btn-outline btn-sm"
               onClick={exportCsv}
@@ -476,107 +502,111 @@ export default function CustomerList({
             </thead>
 
             <tbody>
-              {rows.map(customer => (
-                <tr key={customer.requestId || customer.id}>
+              {rows.map(customer => {
+                const status = normalizeStatus(customer.status)
+                const label = getStatusLabel(customer.status)
 
-                  <td>
-                    <span className="code-text">
-                      {customer.customerId}
-                    </span>
-                    <small className="sub-id">
-                      {customer.id}
-                    </small>
-                  </td>
+                const canEdit =
+                  !customer.isPendingRequest &&
+                  ['DRAFT', 'ACTIVE', 'INACTIVE'].includes(status)
 
-                  <td>
-                    <b className="scheme-name">
-                      {customer.customerName}
-                    </b>
-                  </td>
+                const canChangeStatus =
+                  !customer.isPendingRequest &&
+                  ['ACTIVE', 'INACTIVE'].includes(status)
 
-                  <td>
-                    <div className="customer-scheme-tags">
-                      {(customer.mappings || [])
-                        .filter(mapping => mapping.status !== 'ENDED')
-                        .map(mapping => (
-                          <span key={mapping.id || mapping.schemeId}>
-                            {mapping.schemeName}
-                          </span>
-                        ))}
+                return (
+                  <tr key={customer.requestId || customer.id}>
 
-                      {!(customer.mappings || []).some(
-                        mapping => mapping.status !== 'ENDED'
-                      ) && '—'}
-                    </div>
-                  </td>
+                    <td>
+                      <span className="code-text">
+                        {customer.customerId || '—'}
+                      </span>
 
-                  <td>{customer.contactPersonName || '—'}</td>
-                  <td>{customer.mobile || '—'}</td>
-                  <td>{customer.email || '—'}</td>
+                      <small className="sub-id">
+                        {customer.internalId ?? customer.id ?? ''}
+                      </small>
+                    </td>
 
-                  <td>
-                    <Badge>{customer.status}</Badge>
-                  </td>
+                    <td>
+                      <b className="scheme-name">
+                        {customer.customerName || '—'}
+                      </b>
+                    </td>
 
-                  <td>
-                    <div className="row-actions">
+                    <td>
+                      <div className="customer-scheme-tags">
+                        —
+                      </div>
+                    </td>
 
-                      <button
-                        title="View"
-                        onClick={() => onView?.(customer)}
-                      >
-                        <Eye size={16} />
-                      </button>
+                    <td>
+                      {customer.contactPersonName || '—'}
+                    </td>
 
-                      <button
-                        title="Edit"
-                        disabled={
-                          customer.isPendingRequest ||
-                          customer.status === 'Pending Approval'
-                        }
-                        onClick={() => onEdit?.(customer)}
-                      >
-                        <Pencil size={15} />
-                      </button>
+                    <td>{customer.mobile || '—'}</td>
 
-                      <button
-                        title="History"
-                        disabled={customer.isPendingRequest}
-                        onClick={() => onHistory?.(customer)}
-                      >
-                        <History size={15} />
-                      </button>
+                    <td>{customer.email || '—'}</td>
 
-                      <button
-                        title={
-                          customer.status === 'Active'
-                            ? 'Request deactivation'
-                            : 'Request activation'
-                        }
-                        disabled={
-                          customer.isPendingRequest ||
-                          !['Active', 'Inactive'].includes(customer.status)
-                        }
-                        onClick={() => onDeactivate?.(customer)}
-                      >
-                        <Power size={15} />
-                      </button>
+                    <td>
+                      <Badge>{label}</Badge>
+                    </td>
 
-                      {customer.status === 'Draft' &&
-                        !customer.isPendingRequest && (
-                          <button
-                            title="Discard draft"
-                            className="discard-action"
-                            onClick={() => onDiscardDraft?.(customer)}
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        )}
+                    <td>
+                      <div className="row-actions">
 
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                        <button
+                          title="View"
+                          onClick={() => onView?.(customer)}
+                        >
+                          <Eye size={16} />
+                        </button>
+
+                        <button
+                          title="Edit"
+                          disabled={!canEdit}
+                          onClick={() => onEdit?.(customer)}
+                        >
+                          <Pencil size={15} />
+                        </button>
+
+                        <button
+                          title="History"
+                          disabled={customer.isPendingRequest}
+                          onClick={() => onHistory?.(customer)}
+                        >
+                          <History size={15} />
+                        </button>
+
+                        <button
+                          title={
+                            status === 'ACTIVE'
+                              ? 'Request deactivation'
+                              : 'Request activation'
+                          }
+                          disabled={!canChangeStatus}
+                          onClick={() => onDeactivate?.(customer)}
+                        >
+                          <Power size={15} />
+                        </button>
+
+                        {status === 'DRAFT' &&
+                          !customer.isPendingRequest && (
+                            <button
+                              title="Discard draft"
+                              className="discard-action"
+                              onClick={() =>
+                                onDiscardDraft?.(customer)
+                              }
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          )}
+
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
 
               {!rows.length && (
                 <tr>
@@ -585,7 +615,8 @@ export default function CustomerList({
                       <Search size={25} />
                       <b>No Customers found</b>
                       <span>
-                        Try changing your search filters or add a Customer.
+                        Try changing your search filters or add
+                        a Customer.
                       </span>
                     </div>
                   </td>
@@ -596,6 +627,7 @@ export default function CustomerList({
         </div>
 
         {/* Pagination */}
+
         <div className="table-footer">
 
           <span>
@@ -604,7 +636,10 @@ export default function CustomerList({
               ? (currentPage - 1) * pageSize + 1
               : 0}
             –
-            {Math.min(currentPage * pageSize, filtered.length)}
+            {Math.min(
+              currentPage * pageSize,
+              filtered.length
+            )}
             {' '}of {filtered.length} Customers
           </span>
 
@@ -612,7 +647,11 @@ export default function CustomerList({
 
             <button
               disabled={currentPage === 1}
-              onClick={() => setPage(previous => Math.max(1, previous - 1))}
+              onClick={() =>
+                setPage(previous =>
+                  Math.max(1, previous - 1)
+                )
+              }
             >
               <ChevronLeft size={16} />
             </button>
@@ -623,7 +662,11 @@ export default function CustomerList({
 
             <button
               disabled={currentPage === pages}
-              onClick={() => setPage(previous => Math.min(pages, previous + 1))}
+              onClick={() =>
+                setPage(previous =>
+                  Math.min(pages, previous + 1)
+                )
+              }
             >
               <ChevronRight size={16} />
             </button>
@@ -633,6 +676,7 @@ export default function CustomerList({
       </div>
 
       {/* FSD Information */}
+
       <div className="info-note">
         <span>i</span>
         <p>

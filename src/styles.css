@@ -4180,3 +4180,32 @@ tbody tr:hover {
     gap: 5px;
   }
 }
+.scheme-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 20px;
+  border-top: 1px solid #e5eaf0;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.pagination-buttons {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pagination-buttons button {
+  padding: 7px 14px;
+  border: 1px solid #d7e0e9;
+  border-radius: 6px;
+  background: white;
+  color: #173d5f;
+  cursor: pointer;
+}
+
+.pagination-buttons button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

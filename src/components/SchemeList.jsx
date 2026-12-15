@@ -20,6 +20,9 @@ import Badge from './Badge'
 
 export default function SchemeList({
   schemes = [],
+  pagination,
+  loading = false,
+  onPageChange,
   onAdd,
   onView,
   onEdit,
@@ -44,18 +47,38 @@ export default function SchemeList({
     status: 'All'
   })
 
-  const [page, setPage] = useState(1)
+  const [localPage, setLocalPage] = useState(1)
 
   const pageSize = 5
-
-  // ------------------------------------------
-  // Safe scheme data
-  // ------------------------------------------
 
   const safeSchemes = Array.isArray(schemes) ? schemes : []
 
   // ------------------------------------------
-  // Search and filter
+  // SERVER-SIDE PAGINATION
+  // ------------------------------------------
+
+  const serverPagination = Boolean(
+    pagination && typeof onPageChange === 'function'
+  )
+
+  const currentPage = serverPagination
+    ? Number(pagination.page ?? 0) + 1
+    : localPage
+
+  const totalElements = serverPagination
+    ? Number(pagination.totalElements ?? 0)
+    : safeSchemes.length
+
+  const serverPageSize = serverPagination
+    ? Number(pagination.size ?? 10)
+    : pageSize
+
+  const totalPages = serverPagination
+    ? Number(pagination.totalPages ?? 0)
+    : Math.max(1, Math.ceil(safeSchemes.length / pageSize))
+
+  // ------------------------------------------
+  // SEARCH AND FILTER
   // ------------------------------------------
 
   const filtered = useMemo(() => {
@@ -66,54 +89,31 @@ export default function SchemeList({
       const model = String(scheme.model || '')
       const status = String(scheme.status || '')
 
-      const matchesCode = code.includes(
-        applied.code.toLowerCase()
-      )
-
-      const matchesName = name.includes(
-        applied.name.toLowerCase()
-      )
-
-      const matchesMode =
-        applied.mode === 'All' ||
-        mode === applied.mode
-
-      const matchesModel =
-        applied.model === 'All' ||
-        model === applied.model
-
-      const matchesStatus =
-        applied.status === 'All' ||
-        status === applied.status
-
       return (
-        matchesCode &&
-        matchesName &&
-        matchesMode &&
-        matchesModel &&
-        matchesStatus
+        code.includes(applied.code.toLowerCase()) &&
+        name.includes(applied.name.toLowerCase()) &&
+        (applied.mode === 'All' || mode === applied.mode) &&
+        (applied.model === 'All' || model === applied.model) &&
+        (applied.status === 'All' || status === applied.status)
       )
     })
   }, [safeSchemes, applied])
 
-  // ------------------------------------------
-  // Pagination
-  // ------------------------------------------
+  // In server-side mode, the backend has already returned
+  // the records for the requested page.
+  const rows = serverPagination
+    ? filtered
+    : filtered.slice(
+        (Math.min(localPage, Math.max(1, Math.ceil(filtered.length / pageSize))) - 1) * pageSize,
+        Math.min(localPage, Math.max(1, Math.ceil(filtered.length / pageSize))) * pageSize
+      )
 
-  const pages = Math.max(
-    1,
-    Math.ceil(filtered.length / pageSize)
-  )
-
-  const currentPage = Math.min(page, pages)
-
-  const rows = filtered.slice(
-    (currentPage - 1) * pageSize,
-    currentPage * pageSize
-  )
+  const displayTotal = serverPagination
+    ? totalElements
+    : filtered.length
 
   // ------------------------------------------
-  // Filter handlers
+  // FILTER HANDLERS
   // ------------------------------------------
 
   const update = (key, value) => {
@@ -125,7 +125,12 @@ export default function SchemeList({
 
   const search = () => {
     setApplied({ ...filters })
-    setPage(1)
+    setLocalPage(1)
+
+    // Start from first backend page when searching.
+    if (serverPagination && currentPage !== 1) {
+      onPageChange(0)
+    }
   }
 
   const reset = () => {
@@ -139,11 +144,39 @@ export default function SchemeList({
 
     setFilters(empty)
     setApplied(empty)
-    setPage(1)
+    setLocalPage(1)
+
+    if (serverPagination && currentPage !== 1) {
+      onPageChange(0)
+    }
   }
 
   // ------------------------------------------
-  // CSV Export
+  // PAGINATION HANDLERS
+  // ------------------------------------------
+
+  const goToPreviousPage = () => {
+    if (loading || currentPage <= 1) return
+
+    if (serverPagination) {
+      onPageChange(currentPage - 2)
+    } else {
+      setLocalPage(previous => Math.max(1, previous - 1))
+    }
+  }
+
+  const goToNextPage = () => {
+    if (loading || currentPage >= totalPages) return
+
+    if (serverPagination) {
+      onPageChange(currentPage)
+    } else {
+      setLocalPage(previous => Math.min(totalPages, previous + 1))
+    }
+  }
+
+  // ------------------------------------------
+  // CSV EXPORT
   // ------------------------------------------
 
   const exportCsv = () => {
@@ -203,7 +236,7 @@ export default function SchemeList({
   }
 
   // ------------------------------------------
-  // Summary calculations
+  // SUMMARY CALCULATIONS
   // ------------------------------------------
 
   const activeCount = safeSchemes.filter(
@@ -222,8 +255,19 @@ export default function SchemeList({
     )
   ).size
 
+  const startRecord = displayTotal === 0
+    ? 0
+    : (currentPage - 1) * serverPageSize + 1
+
+  const endRecord = displayTotal === 0
+    ? 0
+    : Math.min(
+        currentPage * serverPageSize,
+        displayTotal
+      )
+
   // ------------------------------------------
-  // Render
+  // RENDER
   // ------------------------------------------
 
   return (
@@ -258,7 +302,7 @@ export default function SchemeList({
           </div>
           <div>
             <small>Total Schemes</small>
-            <strong>{safeSchemes.length}</strong>
+            <strong>{totalElements}</strong>
           </div>
         </div>
 
@@ -267,7 +311,7 @@ export default function SchemeList({
             <span className="dot-icon" />
           </div>
           <div>
-            <small>Active</small>
+            <small>Active (current page)</small>
             <strong>{activeCount}</strong>
           </div>
         </div>
@@ -277,7 +321,7 @@ export default function SchemeList({
             <History size={18} />
           </div>
           <div>
-            <small>Pending Approval</small>
+            <small>Pending (current page)</small>
             <strong>{pendingCount}</strong>
           </div>
         </div>
@@ -425,7 +469,7 @@ export default function SchemeList({
             </button>
 
             <span className="record-count">
-              {filtered.length} records
+              {filtered.length} records on this page
             </span>
           </div>
 
@@ -486,10 +530,11 @@ export default function SchemeList({
 
                     <td>
                       <span
-                        className={`mode-pill ${scheme.mode === 'PFMS'
+                        className={`mode-pill ${
+                          scheme.mode === 'PFMS'
                             ? 'pfms'
                             : 'nonpfms'
-                          }`}
+                        }`}
                       >
                         {scheme.mode || '—'}
                       </span>
@@ -535,12 +580,18 @@ export default function SchemeList({
                         </button>
 
                         <button
-                          title="Edit"
-                          onClick={() => onEdit?.(scheme)}
-                          disabled={isPending || isDiscarded}
-                        >
-                          <Pencil size={15} />
-                        </button>
+  type="button"
+  title="Edit"
+  onClick={() => onEdit?.(scheme)}
+  disabled={
+    ['PENDING_APPROVAL', 'PENDING APPROVAL', 'DISCARDED']
+      .includes(
+        String(scheme.status || '').trim().toUpperCase()
+      )
+  }
+>
+  <Pencil size={15} />
+</button>
 
                         <button
                           title="History"
@@ -600,6 +651,12 @@ export default function SchemeList({
 
           </table>
 
+          {loading && (
+            <div className="empty-state">
+              Loading schemes...
+            </div>
+          )}
+
         </div>
 
         {/* Table footer */}
@@ -607,40 +664,31 @@ export default function SchemeList({
         <div className="table-footer">
 
           <span>
-            Showing{' '}
-            {filtered.length
-              ? (currentPage - 1) * pageSize + 1
-              : 0}
-            –
-            {Math.min(
-              currentPage * pageSize,
-              filtered.length
-            )}{' '}
-            of {filtered.length} schemes
+            Showing {startRecord}–{endRecord} of {totalElements} schemes
           </span>
 
           <div className="pagination">
 
             <button
-              disabled={currentPage === 1}
-              onClick={() =>
-                setPage(previous => Math.max(1, previous - 1))
-              }
+              disabled={currentPage <= 1 || loading}
+              onClick={goToPreviousPage}
+              title="Previous page"
             >
               <ChevronLeft size={16} />
             </button>
 
             <span>
-              Page <b>{currentPage}</b> of {pages}
+              Page <b>{totalPages === 0 ? 0 : currentPage}</b> of {totalPages}
             </span>
 
             <button
-              disabled={currentPage === pages}
-              onClick={() =>
-                setPage(previous =>
-                  Math.min(pages, previous + 1)
-                )
+              disabled={
+                totalPages === 0 ||
+                currentPage >= totalPages ||
+                loading
               }
+              onClick={goToNextPage}
+              title="Next page"
             >
               <ChevronRight size={16} />
             </button>

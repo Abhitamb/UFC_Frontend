@@ -302,43 +302,98 @@ export default function CustomerForm({
   }
 
   const saveDraft = () => {
-    if (mappings.length === 0) {
-      setErrors({
-        schemeId: 'Select at least one Active Scheme before saving the Customer (CUS-V01).'
-      })
-      return
+    const payload = getPayload()
+    const draftErrors = {}
+
+    // Backend CustomerRequest validation
+    if (!payload.customerId) {
+      draftErrors.customerId = 'Customer ID is required.'
+    } else if (payload.customerId.length > 50) {
+      draftErrors.customerId = 'Customer ID cannot exceed 50 characters.'
     }
 
-    const enteredId = form.customerId.trim().toLowerCase()
+    if (!payload.customerName) {
+      draftErrors.customerName = 'Customer Name is required.'
+    } else if (payload.customerName.length > 200) {
+      draftErrors.customerName = 'Customer Name cannot exceed 200 characters.'
+    }
+
+    if (!payload.address) {
+      draftErrors.address = 'Customer Address is required.'
+    } else if (payload.address.length > 1000) {
+      draftErrors.address = 'Customer Address cannot exceed 1000 characters.'
+    }
+
+    if (!payload.contactPersonName) {
+      draftErrors.contactPersonName = 'Contact Person Name is required.'
+    } else if (payload.contactPersonName.length > 150) {
+      draftErrors.contactPersonName =
+        'Contact Person Name cannot exceed 150 characters.'
+    }
+
+    if (!payload.mobile) {
+      draftErrors.mobile = 'Contact Mobile is required.'
+    } else if (!/^[0-9]{10}$/.test(payload.mobile)) {
+      draftErrors.mobile = 'Contact Mobile must contain exactly 10 digits.'
+    }
+
+    if (!payload.email) {
+      draftErrors.email = 'Contact Email is required.'
+    } else if (
+      payload.email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email)
+    ) {
+      draftErrors.email = 'Enter a valid Contact Email.'
+    }
+
+    // Scheme selection validation
+    if (mappings.length === 0) {
+    draftErrors.schemeId =
+      'Select at least one Active Scheme before saving the Customer (CUS-V01).'
+  }
+
+    // Duplicate Customer ID validation
+    const enteredId = payload.customerId.toLowerCase()
 
     if (enteredId) {
       const duplicate = customers.find(
         customer =>
-          customer.id !== initial?.id &&
-          customer.customerId?.trim().toLowerCase() === enteredId
-      )
+        String(customer.id) !== String(initial?.id) &&
+        customer.customerId?.trim().toLowerCase() === enteredId
+    )
 
-      const pendingCreate = requests.some(request => {
-        if (
-          request.masterType !== 'CUSTOMER' ||
-          request.status !== 'PENDING_APPROVAL' ||
-          request.requestType !== 'CREATE'
-        ) return false
-
-        const requestCustomerId =
-          request.customerId || request.proposedValues?.customerId
-
-        return String(requestCustomerId || '').trim().toLowerCase() === enteredId
-      })
-
-      if ((duplicate && !existingCustomer) || (pendingCreate && !existingCustomer)) {
-        setErrors(previous => ({
-          ...previous,
-          customerId: 'This Customer ID already exists or is awaiting approval. Reuse the existing Customer instead of saving a duplicate (CUS-V03).'
-        }))
-        setTouched(previous => ({ ...previous, customerId: true }))
-        return
+    const pendingCreate = requests.some(request => {
+      if (
+        request.masterType !== 'CUSTOMER' ||
+        request.status !== 'PENDING_APPROVAL' ||
+        request.requestType !== 'CREATE'
+      ) {
+        return false
       }
+
+      const requestCustomerId =
+        request.customerId || request.proposedValues?.customerId
+
+      return (
+        String(requestCustomerId || '').trim().toLowerCase() === enteredId
+      )
+    })
+
+      if (
+        (duplicate && !existingCustomer) ||
+        (pendingCreate && !existingCustomer)
+      ) {
+        draftErrors.customerId =
+          'This Customer ID already exists or is awaiting approval.'
+      }
+    }
+
+    setErrors(draftErrors)
+    setAttempted(true)
+
+    if (Object.values(draftErrors).some(Boolean)) {
+      notify?.('Please correct the highlighted fields before saving the draft.', 'error')
+      return
     }
 
     setConfirmation('draft')
@@ -543,71 +598,6 @@ export default function CustomerForm({
             </div>
           </div>
 
-          <div className={`customer-form-section ${!fieldsEnabled ? 'is-disabled' : ''}`}>
-            <div className="customer-form-section-head">
-              <div>
-                <h2>Mapping Validity</h2>
-                <p>Set separate effective dates for each selected Scheme.</p>
-              </div>
-              <span className="customer-step">STEP 3</span>
-            </div>
-
-            {mappings.length === 0 ? (
-              <div className="customer-scheme-note">
-                <Info size={17} />
-                <span>Select at least one Scheme to enter mapping validity dates.</span>
-              </div>
-            ) : (
-              <div className="customer-mapping-list">
-                {mappings.map((mapping, index) => (
-                  <div className="customer-mapping-card" key={mapping.schemeId}>
-                    <div className="customer-mapping-card-head">
-                      {visibleError(`mappings.${index}.schemeId`) && (
-                        <div className="field-error">
-                          {visibleError(`mappings.${index}.schemeId`)}
-                        </div>
-                      )}
-                      <div>
-                        <b>{mapping.schemeName}</b>
-                        <small>{mapping.schemeId}</small>
-                      </div>
-                      <span>Mapping {index + 1}</span>
-                    </div>
-
-                    <div className="customer-form-grid customer-mapping-date-grid">
-                      <Field
-                        label="Effective From"
-                        required
-                        error={selectedMappingError(index, 'effectiveFrom')}
-                      >
-                        <input
-                          className="control"
-                          type="date"
-                          value={mapping.effectiveFrom}
-                          onChange={e => updateMapping(mapping.schemeId, 'effectiveFrom', e.target.value)}
-                          onBlur={() => validateField(`mappings.${index}.effectiveFrom`)}
-                        />
-                      </Field>
-
-                      <Field
-                        label="Effective To"
-                        error={selectedMappingError(index, 'effectiveTo')}
-                        hint="Leave blank for an open-ended mapping."
-                      >
-                        <input
-                          className="control"
-                          type="date"
-                          value={mapping.effectiveTo}
-                          onChange={e => updateMapping(mapping.schemeId, 'effectiveTo', e.target.value)}
-                          onBlur={() => validateField(`mappings.${index}.effectiveTo`)}
-                        />
-                      </Field>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
 
           <div className="customer-form-footer">
             <span className="customer-mandatory-note">
