@@ -1,6 +1,14 @@
 
 import { useEffect, useState } from 'react'
-import { BrowserRouter, Routes, Route, Navigate, Outlet, useNavigate, useParams } from 'react-router-dom'
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  Navigate,
+  Outlet,
+  useNavigate,
+  useParams
+} from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Landmark, ShieldCheck } from 'lucide-react'
 
@@ -17,8 +25,14 @@ import CustomerForm from './components/CustomerForm'
 import CustomerView from './components/CustomerView'
 import CustomerApprovalReview from './components/CustomerApprovalReview'
 import LifecycleTrailModal from './components/LifecycleTrailModal'
-import { demoCustomers } from './data/demoCustomers'
-import { login, getCurrentUser, getToken, clearToken } from './services/api'
+
+import {
+  login,
+  getCurrentUser,
+  getToken,
+  clearToken
+} from './services/api'
+
 import {
   getSchemes,
   getSchemeById,
@@ -31,7 +45,17 @@ import {
   rejectSchemeRequest
 } from './services/schemeService'
 
-const CUSTOMER_STORAGE_KEY = 'ufc-customer-master-demo-v1'
+import {
+  getCustomers,
+  getCustomerHistory,
+  createCustomerDraft,
+  updateCustomerDraft,
+  submitCustomerDraft,
+  getPendingCustomerApprovals,
+  approveCustomerRequest,
+  rejectCustomerRequest
+} from './services/customerService'
+
 const SESSION_KEY = 'ufc-scheme-master-session-v1'
 
 function mapBackendUser(user) {
@@ -45,7 +69,9 @@ function mapBackendUser(user) {
       : null
 
   if (!role) {
-    throw new Error('Your account does not have a supported Maker or Checker role.')
+    throw new Error(
+      'Your account does not have a supported Maker or Checker role.'
+    )
   }
 
   return {
@@ -137,7 +163,11 @@ function LoginPage({ onLogin }) {
 
           {error && <div className="login-error">{error}</div>}
 
-          <button type="submit" className="login-submit" disabled={loading}>
+          <button
+            type="submit"
+            className="login-submit"
+            disabled={loading}
+          >
             {loading ? 'Signing In...' : 'Sign In'}
           </button>
         </form>
@@ -172,48 +202,38 @@ function mapSchemeApproval(item = {}, schemeDetails = {}) {
 
   return {
     ...item,
-
     id: String(approvalId ?? ''),
     approvalId: String(approvalId ?? ''),
-
     masterType: 'SCHEME',
-
     schemeId: String(
       item.schemeId ??
       proposed.id ??
       old.id ??
       ''
     ),
-
     schemeName:
       item.schemeName ??
       proposed.name ??
       proposed.schemeName ??
       item.name ??
       '',
-
     requestType:
       item.requestType ??
       item.actionType ??
       item.action ??
       'CREATE',
-
     makerId: item.makerId ?? item.createdBy ?? '',
-
     makerName:
       item.makerName ??
       item.makerUsername ??
       item.makerId ??
       item.createdBy ??
       '',
-
     status: ['PENDING', 'PENDING_APPROVAL'].includes(rawStatus)
       ? 'PENDING_APPROVAL'
       : rawStatus,
-
     oldValues: old,
     proposedValues: proposed,
-
     submittedAt:
       item.submittedAt ??
       item.makerAt ??
@@ -222,21 +242,28 @@ function mapSchemeApproval(item = {}, schemeDetails = {}) {
       ''
   }
 }
+
 function schemeValues(scheme = {}) {
   return {
-    mode: scheme.mode ?? '', model: scheme.model ?? '', type: scheme.type ?? '',
-    name: scheme.name ?? '', code: scheme.code ?? '', state: scheme.state ?? '',
-    central: scheme.central ?? '', description: scheme.description ?? '',
+    mode: scheme.mode ?? '',
+    model: scheme.model ?? '',
+    type: scheme.type ?? '',
+    name: scheme.name ?? '',
+    code: scheme.code ?? '',
+    state: scheme.state ?? '',
+    central: scheme.central ?? '',
+    description: scheme.description ?? '',
     documents: scheme.documents ?? []
   }
 }
-
 
 function getSchemeAuditInfo(history = []) {
   const records = (Array.isArray(history) ? history : [])
     .map(item => ({
       ...item,
-      actionType: String(item.actionType ?? item.ACTION_TYPE ?? '').toUpperCase(),
+      actionType: String(
+        item.actionType ?? item.ACTION_TYPE ?? ''
+      ).toUpperCase(),
       actorId: item.actorId ?? item.ACTOR_ID ?? '',
       actionAt: item.actionAt ?? item.ACTION_AT ?? '',
       oldValue: item.oldValue ?? item.OLD_VALUE ?? {},
@@ -246,19 +273,32 @@ function getSchemeAuditInfo(history = []) {
       const parseValue = value => {
         if (!value) return {}
         if (typeof value === 'object') return value
-        try { return JSON.parse(value) } catch { return {} }
+
+        try {
+          return JSON.parse(value)
+        } catch {
+          return {}
+        }
       }
+
       return {
         ...item,
         oldValue: parseValue(item.oldValue),
         newValue: parseValue(item.newValue)
       }
     })
-    .sort((a, b) => new Date(a.actionAt || 0) - new Date(b.actionAt || 0))
+    .sort((a, b) =>
+      new Date(a.actionAt || 0) - new Date(b.actionAt || 0)
+    )
 
   const isApprovalEvent = item => {
-    const oldStatus = String(item.oldValue?.status ?? '').toUpperCase()
-    const newStatus = String(item.newValue?.status ?? '').toUpperCase()
+    const oldStatus = String(
+      item.oldValue?.status ?? ''
+    ).toUpperCase()
+
+    const newStatus = String(
+      item.newValue?.status ?? ''
+    ).toUpperCase()
 
     return (
       item.actionType.includes('APPROV') ||
@@ -272,10 +312,14 @@ function getSchemeAuditInfo(history = []) {
   const approvalRecord = [...records].reverse().find(isApprovalEvent)
 
   const creationRecord = records.find(item => {
-    if (item.actionType !== 'CREATE' || isApprovalEvent(item)) return false
+    if (item.actionType !== 'CREATE' || isApprovalEvent(item)) {
+      return false
+    }
 
     const oldKeys = Object.keys(item.oldValue || {})
-    const newStatus = String(item.newValue?.status ?? '').toUpperCase()
+    const newStatus = String(
+      item.newValue?.status ?? ''
+    ).toUpperCase()
 
     return oldKeys.length === 0 ||
       ['PENDING', 'PENDING_APPROVAL'].includes(newStatus)
@@ -289,8 +333,25 @@ function getSchemeAuditInfo(history = []) {
   }
 }
 
+function normalizeHistoryResponse(response) {
+  if (Array.isArray(response)) return response
+
+  const possibleArrays = [
+    response?.records,
+    response?.content,
+    response?.history,
+    response?.data,
+    response?.data?.records,
+    response?.data?.content,
+    response?.data?.history
+  ]
+
+  return possibleArrays.find(Array.isArray) || []
+}
+
 function AppContent() {
   const routerNavigate = useNavigate()
+
   const [currentUser, setCurrentUser] = useState(null)
   const [authReady, setAuthReady] = useState(false)
 
@@ -298,39 +359,17 @@ function AppContent() {
   const [schemeRequests, setSchemeRequests] = useState([])
   const [schemeLoading, setSchemeLoading] = useState(false)
 
-  // Customer requests remain local until Customer Master backend integration.
-  const [requests, setRequests] = useState(() => {
-    try {
-      const stored = localStorage.getItem('ufc-scheme-master-requests-v1')
-      return stored ? JSON.parse(stored).filter(item => item.masterType === 'CUSTOMER') : []
-    } catch {
-      return []
-    }
-  })
-
+  const [requests, setRequests] = useState([])
   const [reviewing, setReviewing] = useState(null)
-  const [customers, setCustomers] = useState(() => {
-    try {
-      const stored = localStorage.getItem(CUSTOMER_STORAGE_KEY)
-      return stored ? JSON.parse(stored) : demoCustomers
-    } catch { return demoCustomers }
-  })
+  const [customers, setCustomers] = useState([])
   const [screen, setScreenState] = useState('list')
 
-  const setScreen = target => {
-    setScreenState(target)
-    if (target === 'list') routerNavigate('/schemes')
-    else if (target === 'form') routerNavigate(editing?.id ? `/schemes/${editing.id}/edit` : '/schemes/new')
-    else if (target === 'view') routerNavigate(selected?.id ? `/schemes/${selected.id}` : '/schemes')
-    else if (target === 'queue') routerNavigate('/checker/schemes')
-    else if (target === 'review') routerNavigate(reviewing?.id ? `/checker/review/${reviewing.id}` : '/checker/schemes')
-  }
   const [selected, setSelected] = useState(null)
   const [editing, setEditing] = useState(null)
+
   const [toast, setToast] = useState(null)
   const [dialog, setDialog] = useState(null)
-  // const [historyScheme, setHistoryScheme] = useState(null)
-  // const [historyCustomer, setHistoryCustomer] = useState(null)
+
   const [historyScheme, setHistoryScheme] = useState(null)
   const [historyCustomer, setHistoryCustomer] = useState(null)
 
@@ -338,6 +377,40 @@ function AppContent() {
   const [schemeHistoryLoading, setSchemeHistoryLoading] = useState(false)
   const [schemeHistoryError, setSchemeHistoryError] = useState('')
 
+  const [customerHistoryRecords, setCustomerHistoryRecords] = useState([])
+  const [customerHistoryLoading, setCustomerHistoryLoading] = useState(false)
+  const [customerHistoryError, setCustomerHistoryError] = useState('')
+
+  // Prevent stale Customer History responses from updating a newer popup.
+  const [customerHistoryRequestId, setCustomerHistoryRequestId] = useState(0)
+
+  const setScreen = target => {
+    setScreenState(target)
+
+    if (target === 'list') {
+      routerNavigate('/schemes')
+    } else if (target === 'form') {
+      routerNavigate(
+        editing?.id
+          ? `/schemes/${editing.id}/edit`
+          : '/schemes/new'
+      )
+    } else if (target === 'view') {
+      routerNavigate(
+        selected?.id
+          ? `/schemes/${selected.id}`
+          : '/schemes'
+      )
+    } else if (target === 'queue') {
+      routerNavigate('/checker/schemes')
+    } else if (target === 'review') {
+      routerNavigate(
+        reviewing?.id
+          ? `/checker/review/${reviewing.id}`
+          : '/checker/schemes'
+      )
+    }
+  }
 
   useEffect(() => {
     const token = getToken()
@@ -350,9 +423,16 @@ function AppContent() {
     getCurrentUser(token)
       .then(user => {
         const session = mapBackendUser(user)
+
         setCurrentUser(session)
-        localStorage.setItem(SESSION_KEY, JSON.stringify(session))
-        setScreenState(session.role === 'CHECKER' ? 'queue' : 'list')
+        localStorage.setItem(
+          SESSION_KEY,
+          JSON.stringify(session)
+        )
+
+        setScreenState(
+          session.role === 'CHECKER' ? 'queue' : 'list'
+        )
       })
       .catch(() => {
         clearToken()
@@ -364,10 +444,9 @@ function AppContent() {
       })
   }, [])
 
-  useEffect(() => {
-    localStorage.setItem('ufc-scheme-master-requests-v1', JSON.stringify(requests))
-  }, [requests])
-
+  const notify = (message, type = 'success') => {
+    setToast({ message, type })
+  }
 
   const refreshSchemeData = async () => {
     if (!currentUser) return
@@ -375,11 +454,9 @@ function AppContent() {
     setSchemeLoading(true)
 
     try {
-      // MAKER: Load Scheme Master records from backend.
       if (currentUser.role === 'MAKER') {
         const schemeResponse = await getSchemes()
 
-        // Backend returns records inside the "records" property.
         const schemeRows = Array.isArray(schemeResponse)
           ? schemeResponse
           : Array.isArray(schemeResponse?.records)
@@ -391,14 +468,6 @@ function AppContent() {
         return
       }
 
-      // CHECKER: Load pending approval requests separately.
-      // if (currentUser.role === 'CHECKER') {
-      //   const approvalRows = await getPendingSchemeApprovals()
-      //   setSchemeRequests(
-      //     approvalRows.map(mapSchemeApproval).filter(item => item.id)
-      //   )
-      // }
-      // CHECKER: Load pending approval requests and their scheme details.
       if (currentUser.role === 'CHECKER') {
         const approvalRows = await getPendingSchemeApprovals()
 
@@ -409,18 +478,20 @@ function AppContent() {
                 return mapSchemeApproval(approval)
               }
 
-              // Fetch complete scheme details using the Scheme ID.
-              const schemeDetails = await getSchemeById(approval.schemeId)
+              const schemeDetails = await getSchemeById(
+                approval.schemeId
+              )
 
-              return mapSchemeApproval(approval, schemeDetails)
-
+              return mapSchemeApproval(
+                approval,
+                schemeDetails
+              )
             } catch (error) {
               console.error(
                 `Unable to load scheme ${approval.schemeId}:`,
                 error
               )
 
-              // Keep the approval visible even if scheme details fail to load.
               return mapSchemeApproval(approval)
             }
           })
@@ -430,7 +501,6 @@ function AppContent() {
           enrichedApprovals.filter(item => item.id)
         )
       }
-
     } catch (error) {
       console.error('Scheme Master API Error:', error)
 
@@ -443,44 +513,83 @@ function AppContent() {
     }
   }
 
+  const refreshCustomerData = async () => {
+    if (!currentUser) return
+
+    try {
+      if (currentUser.role === 'MAKER') {
+        const customerRows = await getCustomers()
+
+        setCustomers(customerRows)
+        setRequests([])
+      } else if (currentUser.role === 'CHECKER') {
+        const pendingRows = await getPendingCustomerApprovals()
+
+        setRequests(
+          pendingRows.filter(item => item.id)
+        )
+      }
+    } catch (error) {
+      console.error('Customer Master API Error:', error)
+
+      notify(
+        error.message || 'Unable to load Customer Master data.',
+        'error'
+      )
+    }
+  }
 
   useEffect(() => {
-    if (currentUser) refreshSchemeData()
+    if (currentUser) {
+      refreshSchemeData()
+      refreshCustomerData()
+    }
   }, [currentUser])
-
-  useEffect(() => {
-    localStorage.setItem(CUSTOMER_STORAGE_KEY, JSON.stringify(customers))
-  }, [customers])
 
   useEffect(() => {
     if (!toast) return
 
     const id = setTimeout(() => setToast(null), 3800)
+
     return () => clearTimeout(id)
   }, [toast])
-
-  const notify = (message, type = 'success') => {
-    setToast({ message, type })
-  }
 
   const handleLogin = async (username, password) => {
     try {
       const response = await login(username, password)
       const session = mapBackendUser(response)
 
-      localStorage.setItem(SESSION_KEY, JSON.stringify(session))
+      localStorage.setItem(
+        SESSION_KEY,
+        JSON.stringify(session)
+      )
+
       setCurrentUser(session)
-      setScreenState(session.role === 'CHECKER' ? 'queue' : 'list')
+
+      setScreenState(
+        session.role === 'CHECKER' ? 'queue' : 'list'
+      )
+
       setReviewing(null)
 
       routerNavigate(
-        session.role === 'CHECKER' ? '/checker/schemes' : '/schemes',
+        session.role === 'CHECKER'
+          ? '/checker/schemes'
+          : '/schemes',
         { replace: true }
       )
     } catch (error) {
       clearToken()
       throw error
     }
+  }
+
+  const closeCustomerHistory = () => {
+    setCustomerHistoryRequestId(value => value + 1)
+    setHistoryCustomer(null)
+    setCustomerHistoryRecords([])
+    setCustomerHistoryError('')
+    setCustomerHistoryLoading(false)
   }
 
   const handleLogout = () => {
@@ -492,17 +601,30 @@ function AppContent() {
     setSelected(null)
     setEditing(null)
     setDialog(null)
+
     setHistoryScheme(null)
-    setHistoryCustomer(null)
+    setSchemeHistoryRecords([])
+    setSchemeHistoryError('')
+    setSchemeHistoryLoading(false)
+
+    closeCustomerHistory()
+
     setScreenState('list')
+
     routerNavigate('/login', { replace: true })
   }
 
   const navigate = target => {
     if (!currentUser) return
 
-    if (target === 'queue' && currentUser.role !== 'CHECKER') {
-      notify('Only Checker users can access the approval queue.', 'error')
+    if (
+      target === 'queue' &&
+      currentUser.role !== 'CHECKER'
+    ) {
+      notify(
+        'Only Checker users can access the approval queue.',
+        'error'
+      )
       return
     }
 
@@ -510,7 +632,10 @@ function AppContent() {
       ['form', 'view', 'list'].includes(target) &&
       currentUser.role !== 'MAKER'
     ) {
-      notify('This screen is not available for Checker users.', 'error')
+      notify(
+        'This screen is not available for Checker users.',
+        'error'
+      )
       return
     }
 
@@ -519,225 +644,294 @@ function AppContent() {
 
   const add = () => {
     if (currentUser?.role !== 'MAKER') return
+
     setEditing(null)
     routerNavigate('/schemes/new')
   }
 
-  // const edit = scheme => {
-  //   if (currentUser?.role !== 'MAKER') return
-  //   setEditing(scheme)
-  //   routerNavigate(`/schemes/${scheme.id}/edit`)
-  // }
-const edit = scheme => {
-  if (currentUser?.role !== 'MAKER') return
+  const edit = scheme => {
+    if (currentUser?.role !== 'MAKER') return
 
-  const schemeId = scheme?.id ?? scheme?.schemeId
+    const schemeId = scheme?.id ?? scheme?.schemeId
 
-  if (!schemeId) {
-    notify('Scheme ID is missing. Unable to edit this Scheme.', 'error')
-    return
+    if (!schemeId) {
+      notify(
+        'Scheme ID is missing. Unable to edit this Scheme.',
+        'error'
+      )
+      return
+    }
+
+    setEditing(scheme)
+    routerNavigate(`/schemes/${schemeId}/edit`)
   }
 
-  setEditing(scheme)
-  routerNavigate(`/schemes/${schemeId}/edit`)
-}
   const view = scheme => {
     if (currentUser?.role !== 'MAKER') return
+
     setSelected(scheme)
     routerNavigate(`/schemes/${scheme.id}`)
   }
+
   const getCreatedSchemeId = response => {
-  return (
-    response?.schemeId ??
-    response?.scheme?.id ??
-    response?.data?.schemeId ??
-    response?.data?.scheme?.id ??
-    response?.id ??
-    response?.data?.id ??
-    response?.data?.data?.schemeId ??
-    response?.data?.data?.id
-  )
-}
-const save = async (data, targetScheme = editing) => {
-  if (currentUser?.role !== 'MAKER') return
-
-  try {
-    // Create a new Draft instead of updating the existing Draft.
-    await createSchemeDraft(data)
-
-    await refreshSchemeData()
-
-    setEditing(null)
-    routerNavigate('/schemes')
-
-    notify(
-      targetScheme
-        ? 'New Scheme Draft created successfully. Existing Draft remains unchanged.'
-        : 'Scheme Draft saved successfully.',
-      'success'
-    )
-  } catch (error) {
-    notify(
-      error.message || 'Unable to save Scheme Draft.',
-      'error'
+    return (
+      response?.schemeId ??
+      response?.scheme?.id ??
+      response?.data?.schemeId ??
+      response?.data?.scheme?.id ??
+      response?.id ??
+      response?.data?.id ??
+      response?.data?.data?.schemeId ??
+      response?.data?.data?.id
     )
   }
-}
 
-const submit = async (data, targetScheme = editing) => {
-  if (currentUser?.role !== 'MAKER') return
+  const save = async (data, targetScheme = editing) => {
+    if (currentUser?.role !== 'MAKER') return
 
-  try {
-    let response
+    try {
+      await createSchemeDraft(data)
 
-    if (targetScheme) {
-      // Existing Draft: submit using its existing Scheme ID.
-      const schemeId = targetScheme.id ?? targetScheme.schemeId
+      await refreshSchemeData()
 
-      if (!schemeId) {
-        throw new Error('Scheme ID is missing.')
-      }
+      setEditing(null)
+      routerNavigate('/schemes')
 
-      response = await submitSchemeDraft(schemeId, data)
-    } else {
-      // New Scheme: create Draft first, then submit it.
-      const created = await createSchemeDraft(data)
-
-      const schemeId =
-        created?.schemeId ??
-        created?.scheme?.id ??
-        created?.data?.schemeId ??
-        created?.data?.scheme?.id ??
-        created?.id ??
-        created?.data?.id ??
-        created?.data?.data?.schemeId ??
-        created?.data?.data?.id
-
-      if (!schemeId) {
-        throw new Error('Scheme created, but Scheme ID was not returned.')
-      }
-
-      response = await submitSchemeDraft(schemeId, data)
+      notify(
+        targetScheme
+          ? 'New Scheme Draft created successfully. Existing Draft remains unchanged.'
+          : 'Scheme Draft saved successfully.',
+        'success'
+      )
+    } catch (error) {
+      notify(
+        error.message || 'Unable to save Scheme Draft.',
+        'error'
+      )
     }
-
-    await refreshSchemeData()
-    setEditing(null)
-    routerNavigate('/schemes')
-
-    notify(
-      `Scheme submitted successfully. Approval ID: ${
-        response?.approvalId ?? 'Created'
-      }`,
-      'success'
-    )
-  } catch (error) {
-    notify(
-      error.message || 'Unable to submit Scheme for approval.',
-      'error'
-    )
   }
-}
 
+  const submit = async (data, targetScheme = editing) => {
+    if (currentUser?.role !== 'MAKER') return
+
+    try {
+      let response
+
+      if (targetScheme) {
+        const schemeId =
+          targetScheme.id ?? targetScheme.schemeId
+
+        if (!schemeId) {
+          throw new Error('Scheme ID is missing.')
+        }
+
+        response = await submitSchemeDraft(
+          schemeId,
+          data
+        )
+      } else {
+        const created = await createSchemeDraft(data)
+        const schemeId = getCreatedSchemeId(created)
+
+        if (!schemeId) {
+          throw new Error(
+            'Scheme created, but Scheme ID was not returned.'
+          )
+        }
+
+        response = await submitSchemeDraft(
+          schemeId,
+          data
+        )
+      }
+
+      await refreshSchemeData()
+
+      setEditing(null)
+      routerNavigate('/schemes')
+
+      notify(
+        `Scheme submitted successfully. Approval ID: ${response?.approvalId ?? 'Created'
+        }`,
+        'success'
+      )
+    } catch (error) {
+      notify(
+        error.message || 'Unable to submit Scheme for approval.',
+        'error'
+      )
+    }
+  }
 
   const handleDecision = async decision => {
     if (currentUser?.role !== 'CHECKER') return
-    if (!['APPROVED', 'REJECTED'].includes(decision.decision)) {
-      notify('Only Approve and Reject decisions are allowed.', 'error')
+
+    if (
+      !['APPROVED', 'REJECTED'].includes(decision.decision)
+    ) {
+      notify(
+        'Only Approve and Reject decisions are allowed.',
+        'error'
+      )
       return
     }
-    const request = schemeRequests.find(item => item.id === String(decision.requestId))
+
+    const request = schemeRequests.find(
+      item => item.id === String(decision.requestId)
+    )
+
     if (!request || request.status !== 'PENDING_APPROVAL') {
       notify('This request is no longer pending.', 'error')
+
       setReviewing(null)
       routerNavigate('/checker/schemes')
       return
     }
-    if (request.makerId && request.makerId === decision.checkerId) {
-      notify('Maker cannot approve their own request.', 'error')
+
+    if (
+      request.makerId &&
+      request.makerId === decision.checkerId
+    ) {
+      notify(
+        'Maker cannot approve their own request.',
+        'error'
+      )
       return
     }
+
     try {
       if (decision.decision === 'APPROVED') {
-        await approveSchemeRequest(request.approvalId || request.id, decision.remarks || '')
+        await approveSchemeRequest(
+          request.approvalId || request.id,
+          decision.remarks || ''
+        )
       } else {
         if (!decision.remarks?.trim()) {
-          notify('Remarks are required to reject a Scheme request.', 'error')
+          notify(
+            'Remarks are required to reject a Scheme request.',
+            'error'
+          )
           return
         }
-        await rejectSchemeRequest(request.approvalId || request.id, decision.remarks.trim())
+
+        await rejectSchemeRequest(
+          request.approvalId || request.id,
+          decision.remarks.trim()
+        )
       }
+
       setReviewing(null)
+
       await refreshSchemeData()
+
       routerNavigate('/checker/schemes')
-      notify(decision.decision === 'APPROVED' ? 'Scheme request approved.' : 'Scheme request rejected.', 'success')
+
+      notify(
+        decision.decision === 'APPROVED'
+          ? 'Scheme request approved.'
+          : 'Scheme request rejected.',
+        'success'
+      )
     } catch (error) {
-      notify(error.message || 'Unable to process Scheme approval.', 'error')
+      notify(
+        error.message || 'Unable to process Scheme approval.',
+        'error'
+      )
     }
   }
 
-  const customerValues = customer => Object.fromEntries(
-    Object.entries(customer || {}).filter(([key]) => !['id', 'status', 'mappings', 'history', 'createdBy', 'createdAt', 'approvedBy', 'approvedAt', 'openAccountCount', 'pendingItemCount', 'draftValues', 'schemeId', 'schemeName', 'effectiveFrom', 'effectiveTo', 'existingCustomerId'].includes(key))
-  )
-
-  const saveCustomer = (data, targetCustomer = null, existingCustomer = null) => {
+  const saveCustomer = async (
+    data,
+    targetCustomer = null,
+    existingCustomer = null
+  ) => {
     if (currentUser?.role !== 'MAKER') return
-    const now = new Date().toISOString()
-    const mapping = {
-      id: `MAP-${Date.now()}`,
-      schemeId: data.schemeId,
-      schemeName: data.schemeName,
-      effectiveFrom: data.effectiveFrom,
-      effectiveTo: data.effectiveTo || '',
-      status: 'DRAFT'
-    }
 
-    if (targetCustomer) {
-      setCustomers(list => list.map(customer => customer.id === targetCustomer.id
-        ? { ...customer, draftValues: customerValues(data), history: [...(customer.history || []), { action: 'Customer draft modification saved', by: currentUser.name, date: now }] }
-        : customer))
-      notify('Customer changes saved as Draft. Existing approved values remain in force until approval.')
-    } else if (existingCustomer) {
-      setCustomers(list => list.map(customer => customer.id === existingCustomer.id
-        ? { ...customer, mappings: [...(customer.mappings || []).filter(item => !(item.schemeId === mapping.schemeId && item.status === 'DRAFT')), mapping], history: [...(customer.history || []), { action: 'Scheme mapping draft saved', by: currentUser.name, date: now }] }
-        : customer))
-      notify('New Scheme mapping saved as Draft. Customer profile was reused.')
-    } else {
-      const nextNumber = Math.max(0, ...customers.map(customer => Number(String(customer.id).split('-')[1]) || 0)) + 1
-      const id = `CUS-${String(nextNumber).padStart(4, '0')}`
-      setCustomers(list => [{
-        ...customerValues(data), id, status: 'Draft', mappings: [{ ...mapping, status: 'DRAFT' }],
-        createdBy: currentUser.name, createdAt: now, approvedBy: '', approvedAt: '',
-        openAccountCount: 0, pendingItemCount: 0,
-        history: [{ action: 'Customer draft created', by: currentUser.name, date: now }]
-      }, ...list])
-      notify('Customer saved as Draft.')
+    try {
+      if (existingCustomer && !targetCustomer) {
+        throw new Error(
+          'Adding a Scheme mapping to an existing Customer is not exposed by the current Customer API. No local-only request was created.'
+        )
+      }
+
+      if (targetCustomer) {
+        await updateCustomerDraft(
+          targetCustomer.internalId ?? targetCustomer.id,
+          data
+        )
+      } else {
+        await createCustomerDraft(data)
+      }
+
+      await refreshCustomerData()
+
+      routerNavigate('/customers')
+
+      notify('Customer Draft saved successfully.')
+    } catch (error) {
+      notify(
+        error.message || 'Unable to save Customer Draft.',
+        'error'
+      )
     }
-    routerNavigate('/customers')
   }
 
-  const submitCustomer = (data, targetCustomer = null, existingCustomer = null) => {
+  const submitCustomer = async (
+    data,
+    targetCustomer = null,
+    existingCustomer = null
+  ) => {
     if (currentUser?.role !== 'MAKER') return
-    const requestType = targetCustomer ? (targetCustomer.status === 'Draft' ? 'CREATE' : 'MODIFY') : existingCustomer ? 'ADD_MAPPING' : 'CREATE'
-    const customerRecordId = targetCustomer?.id || existingCustomer?.id || ''
-    const oldValues = targetCustomer && requestType === 'MODIFY' ? customerValues(targetCustomer) : existingCustomer ? customerValues(existingCustomer) : {}
-    const proposedValues = requestType === 'MODIFY' ? customerValues(data) : {
-      customerName: data.customerName, customerId: data.customerId, address: data.address,
-      contactPersonName: data.contactPersonName, mobile: data.mobile, email: data.email,
-      schemeId: data.schemeId, schemeName: data.schemeName,
-      effectiveFrom: data.effectiveFrom, effectiveTo: data.effectiveTo || ''
+
+    try {
+      if (existingCustomer && !targetCustomer) {
+        throw new Error(
+          'Adding a Scheme mapping to an existing Customer is not exposed by the current Customer API. No local-only approval request was created.'
+        )
+      }
+
+      let customerId =
+        targetCustomer?.internalId ?? targetCustomer?.id
+
+      if (targetCustomer) {
+        await updateCustomerDraft(customerId, data)
+      } else {
+        const created = await createCustomerDraft(data)
+
+        customerId =
+          created?.internalId ??
+          created?.id ??
+          created?.customerInternalId
+      }
+
+      if (
+        customerId === undefined ||
+        customerId === null ||
+        customerId === ''
+      ) {
+        throw new Error(
+          'Customer Draft was created, but the response did not include its internal ID. Refresh the Customer List and verify the Draft before submitting.'
+        )
+      }
+
+      await submitCustomerDraft(customerId)
+
+      await refreshCustomerData()
+
+      routerNavigate('/customers')
+
+      notify(
+        'Customer request submitted for Checker approval.',
+        'info'
+      )
+    } catch (error) {
+      notify(
+        error.message || 'Unable to submit Customer request.',
+        'error'
+      )
     }
-    const request = {
-      id: `CUS-REQ-${String(Date.now()).slice(-7)}`,
-      masterType: 'CUSTOMER', customerRecordId, customerId: data.customerId,
-      customerName: data.customerName, requestType,
-      makerId: currentUser.id, makerName: currentUser.name,
-      status: 'PENDING_APPROVAL', oldValues, proposedValues,
-      submittedAt: new Date().toISOString()
-    }
-    setRequests(list => [request, ...list])
-    notify(requestType === 'ADD_MAPPING' ? 'Existing Customer reused. New Scheme mapping submitted for Checker approval.' : 'Customer request submitted for Checker approval.', 'info')
-    routerNavigate('/customers')
   }
+
   function formatHistoryDate(value) {
     if (!value) return 'Date unavailable'
 
@@ -757,135 +951,148 @@ const submit = async (data, targetScheme = editing) => {
     })
   }
 
-  const handleCustomerDecision = decision => {
-    if (currentUser?.role !== 'CHECKER') return
-    if (!['APPROVED', 'REJECTED'].includes(decision.decision)) {
-      notify('Only Approve and Reject decisions are allowed.', 'error')
-      return
-    }
-    const request = requests.find(item => item.id === decision.requestId && item.masterType === 'CUSTOMER')
-    if (!request || request.status !== 'PENDING_APPROVAL') {
-      notify('This Customer request is no longer pending.', 'error')
-      routerNavigate('/checker/schemes')
-      return
-    }
-    if (request.makerId === decision.checkerId) {
-      notify('Maker cannot approve their own request.', 'error')
-      return
-    }
-    setRequests(list => list.map(item => item.id === request.id ? {
-      ...item, status: decision.decision, checkerId: decision.checkerId,
-      checkerName: decision.checkerName, checkerRemarks: decision.remarks, actionAt: decision.actionAt
-    } : item))
+  const showCustomerHistory = async customer => {
+    const customerId =
+      customer?.internalId ?? customer?.id
 
-    if (decision.decision === 'APPROVED') {
-      const values = request.proposedValues || {}
-      const now = new Date().toISOString()
-      if (request.requestType === 'CREATE') {
-        const nextNumber = Math.max(0, ...customers.map(customer => Number(String(customer.id).split('-')[1]) || 0)) + 1
-        const id = request.customerRecordId || `CUS-${String(nextNumber).padStart(4, '0')}`
-        const approvedCustomer = {
-          ...customerValues(values), id, status: 'Active', draftValues: undefined,
-          mappings: [{ id: `MAP-${Date.now()}`, schemeId: values.schemeId, schemeName: values.schemeName, effectiveFrom: values.effectiveFrom, effectiveTo: values.effectiveTo || '', status: 'ACTIVE' }],
-          createdBy: request.makerName, createdAt: now, approvedBy: decision.checkerName, approvedAt: now,
-          openAccountCount: 0, pendingItemCount: 0,
-          history: [{ action: 'Customer created and approved', by: decision.checkerName, date: now, note: `Approved ${request.id}` }]
-        }
-        setCustomers(list => list.some(customer => customer.id === id)
-          ? list.map(customer => customer.id === id ? { ...customer, ...approvedCustomer, history: [...(customer.history || []), ...approvedCustomer.history] } : customer)
-          : [approvedCustomer, ...list])
-      } else if (request.requestType === 'ADD_MAPPING') {
-        setCustomers(list => list.map(customer => customer.id === request.customerRecordId ? {
-          ...customer,
-          mappings: (customer.mappings || []).some(mapping => mapping.schemeId === values.schemeId && mapping.status === 'DRAFT')
-            ? (customer.mappings || []).map(mapping => mapping.schemeId === values.schemeId && mapping.status === 'DRAFT' ? { ...mapping, status: 'ACTIVE', effectiveFrom: values.effectiveFrom, effectiveTo: values.effectiveTo || '' } : mapping)
-            : [...(customer.mappings || []), { id: `MAP-${Date.now()}`, schemeId: values.schemeId, schemeName: values.schemeName, effectiveFrom: values.effectiveFrom, effectiveTo: values.effectiveTo || '', status: 'ACTIVE' }],
-          history: [...(customer.history || []), { action: 'Scheme mapping approved', by: decision.checkerName, date: now, note: `Added ${values.schemeName}` }]
-        } : customer))
-      } else if (request.requestType === 'MODIFY') {
-        setCustomers(list => list.map(customer => customer.id === request.customerRecordId ? {
-          ...customer, ...values, draftValues: undefined, status: 'Active', approvedBy: decision.checkerName, approvedAt: now,
-          history: [...(customer.history || []), { action: 'Customer modification approved', by: decision.checkerName, date: now, note: `Approved ${request.id}` }]
-        } : customer))
-      } else if (request.requestType === 'END_MAPPING') {
-        setCustomers(list => list.map(customer => customer.id === request.customerRecordId ? {
-          ...customer,
-          mappings: (customer.mappings || []).map(mapping => mapping.id === values.mappingId ? { ...mapping, status: 'ENDED', effectiveTo: values.effectiveTo } : mapping),
-          history: [...(customer.history || []), { action: 'Scheme mapping end-dated', by: decision.checkerName, date: now, note: values.reason || '' }]
-        } : customer))
-      } else if (request.requestType === 'ACTIVATE') {
-        setCustomers(list => list.map(customer => customer.id === request.customerRecordId ? {
-          ...customer, status: 'Active', approvedBy: decision.checkerName, approvedAt: now,
-          history: [...(customer.history || []), { action: 'Customer activated', by: decision.checkerName, date: now, note: values.reason || '' }]
-        } : customer))
-      } else if (request.requestType === 'DEACTIVATE') {
-        setCustomers(list => list.map(customer => customer.id === request.customerRecordId ? {
-          ...customer, status: 'Inactive', mappings: (customer.mappings || []).map(mapping => ({ ...mapping, status: 'ENDED', effectiveTo: mapping.effectiveTo || now.slice(0, 10) })),
-          approvedBy: decision.checkerName, approvedAt: now,
-          history: [...(customer.history || []), { action: 'Customer deactivated', by: decision.checkerName, date: now, note: values.reason || '' }]
-        } : customer))
+    if (!customerId) {
+      notify(
+        'Customer internal ID is missing. Unable to load history.',
+        'error'
+      )
+      return
+    }
+
+    const requestId = customerHistoryRequestId + 1
+    setCustomerHistoryRequestId(requestId)
+
+    setHistoryCustomer(customer)
+    setCustomerHistoryRecords([])
+    setCustomerHistoryError('')
+    setCustomerHistoryLoading(true)
+
+    try {
+      const response = await getCustomerHistory(customerId)
+
+      // Ignore an outdated API response.
+      if (requestId !== customerHistoryRequestId + 1) return
+
+      setCustomerHistoryRecords(
+        normalizeHistoryResponse(response)
+      )
+    } catch (error) {
+      if (requestId !== customerHistoryRequestId + 1) return
+
+      console.error('Customer History API Error:', error)
+
+      setCustomerHistoryError(
+        error.message || 'Unable to load Customer History.'
+      )
+    } finally {
+      if (requestId === customerHistoryRequestId + 1) {
+        setCustomerHistoryLoading(false)
       }
-    } else if (request.customerRecordId) {
-      setCustomers(list => list.map(customer => customer.id === request.customerRecordId ? {
-        ...customer,
-        history: [...(customer.history || []), { action: 'Customer request rejected', by: decision.checkerName, date: new Date().toISOString(), note: decision.remarks || `Rejected ${request.id}` }]
-      } : customer))
     }
-    routerNavigate('/checker/schemes')
-    notify(decision.decision === 'APPROVED' ? 'Customer request approved.' : 'Customer request rejected.', decision.decision === 'APPROVED' ? 'success' : 'error')
   }
 
-  const requestCustomerStatus = customer => {
-    const activating = customer.status === 'Inactive'
-    if (!activating && (customer.openAccountCount > 0 || customer.pendingItemCount > 0)) {
-      notify(`Deactivation blocked: resolve ${customer.openAccountCount || 0} open Account(s) and ${customer.pendingItemCount || 0} pending item(s) first (CUS-V08).`, 'error')
-      return
-    }
-    const actionLabel = activating ? 'activation' : 'deactivation'
-    const reason = window.prompt(`Enter mandatory ${actionLabel} reason for ${customer.customerName}:`)
-    if (!reason?.trim()) {
-      notify(`${actionLabel} cancelled. A reason is mandatory.`, 'error')
-      return
-    }
-    setRequests(list => [{
-      id: `CUS-REQ-${String(Date.now()).slice(-7)}`, masterType: 'CUSTOMER', customerRecordId: customer.id,
-      customerId: customer.customerId, customerName: customer.customerName, requestType: activating ? 'ACTIVATE' : 'DEACTIVATE',
-      makerId: currentUser.id, makerName: currentUser.name, status: 'PENDING_APPROVAL',
-      oldValues: { status: customer.status }, proposedValues: { status: activating ? 'Active' : 'Inactive', reason: reason.trim() },
-      submittedAt: new Date().toISOString()
-    }, ...list])
-    notify(`Customer ${actionLabel} submitted for Checker approval.`, 'info')
-  }
+  const handleCustomerDecision = async decision => {
+    if (currentUser?.role !== 'CHECKER') return
 
-  const requestCustomerEndMapping = (customer, mapping) => {
-    const effectiveTo = window.prompt('Enter mapping end date (YYYY-MM-DD):', new Date().toISOString().slice(0, 10))
-    if (!effectiveTo) return
-    if (mapping.effectiveFrom && effectiveTo < mapping.effectiveFrom) {
-      notify('End date cannot be earlier than the mapping start date.', 'error')
+    if (
+      !['APPROVED', 'REJECTED'].includes(decision.decision)
+    ) {
+      notify(
+        'Only Approve and Reject decisions are allowed.',
+        'error'
+      )
       return
     }
-    const reason = window.prompt(`Enter mandatory reason for ending ${mapping.schemeName} mapping:`)
-    if (!reason?.trim()) {
-      notify('Mapping end-date cancelled. A reason is mandatory.', 'error')
+
+    const request = requests.find(
+      item =>
+        String(item.id) === String(decision.requestId)
+    )
+
+    if (!request || request.status !== 'PENDING_APPROVAL') {
+      notify(
+        'This Customer request is no longer pending.',
+        'error'
+      )
+
+      setReviewing(null)
+      routerNavigate('/checker/customers')
       return
     }
-    setRequests(list => [{
-      id: `CUS-REQ-${String(Date.now()).slice(-7)}`, masterType: 'CUSTOMER', customerRecordId: customer.id,
-      customerId: customer.customerId, customerName: customer.customerName, requestType: 'END_MAPPING',
-      makerId: currentUser.id, makerName: currentUser.name, status: 'PENDING_APPROVAL',
-      oldValues: { schemeName: mapping.schemeName, effectiveFrom: mapping.effectiveFrom, effectiveTo: mapping.effectiveTo || '' },
-      proposedValues: { mappingId: mapping.id, schemeName: mapping.schemeName, effectiveFrom: mapping.effectiveFrom, effectiveTo, reason },
-      submittedAt: new Date().toISOString()
-    }, ...list])
-    notify('Scheme mapping end-date submitted for Checker approval.', 'info')
+
+    if (
+      request.makerId &&
+      request.makerId === decision.checkerId
+    ) {
+      notify(
+        'Maker cannot approve their own request.',
+        'error'
+      )
+      return
+    }
+
+    if (!decision.remarks?.trim()) {
+      notify(
+        'Remarks are mandatory for both Approve and Reject.',
+        'error'
+      )
+      return
+    }
+
+    try {
+      const approvalId =
+        request.approvalId ??
+        request.requestId ??
+        request.id
+
+      if (decision.decision === 'APPROVED') {
+        await approveCustomerRequest(
+          approvalId,
+          decision.remarks.trim()
+        )
+      } else {
+        await rejectCustomerRequest(
+          approvalId,
+          decision.remarks.trim()
+        )
+      }
+
+      setReviewing(null)
+
+      await refreshCustomerData()
+
+      routerNavigate('/checker/customers')
+
+      notify(
+        decision.decision === 'APPROVED'
+          ? 'Customer request approved.'
+          : 'Customer request rejected.',
+        'success'
+      )
+    } catch (error) {
+      notify(
+        error.message || 'Unable to process Customer approval.',
+        'error'
+      )
+    }
   }
 
   const askDeactivate = scheme => {
-    notify('Scheme activation/deactivation is not available in the current backend API.', 'error')
+    notify(
+      'Scheme activation/deactivation is not available in the current backend API.',
+      'error'
+    )
   }
 
   const askDiscardDraft = scheme => {
-    notify('Discard Draft is not available in the current backend API.', 'error')
+    notify(
+      'Discard Draft is not available in the current backend API.',
+      'error'
+    )
   }
 
   const confirmStatus = () => {
@@ -923,6 +1130,7 @@ const submit = async (data, targetScheme = editing) => {
       )
 
       setDialog(null)
+
       notify(
         'Draft discarded. It is retained as Discarded for audit history.',
         'success'
@@ -969,11 +1177,12 @@ const submit = async (data, targetScheme = editing) => {
     )
   }
 
-  // const showHistory = scheme => setHistoryScheme(scheme)
   const showHistory = async scheme => {
-    const schemeId = scheme?.id ?? scheme?.schemeId
-    if (!schemeId) {
-      notify('Scheme ID is missing. Unable to load history.', 'error')
+    if (!scheme?.id) {
+      notify(
+        'Scheme ID is missing. Unable to load history.',
+        'error'
+      )
       return
     }
 
@@ -983,7 +1192,7 @@ const submit = async (data, targetScheme = editing) => {
     setSchemeHistoryLoading(true)
 
     try {
-      const history = await getSchemeHistory(schemeId)
+      const history = await getSchemeHistory(scheme.id)
 
       setSchemeHistoryRecords(
         Array.isArray(history) ? history : []
@@ -1012,154 +1221,442 @@ const submit = async (data, targetScheme = editing) => {
 
   return (
     <Routes>
-      <Route path="/login" element={
-        currentUser
-          ? <Navigate to={currentUser.role === 'CHECKER' ? '/checker/schemes' : '/schemes'} replace />
-          : <LoginPage onLogin={handleLogin} />
-      } />
+      <Route
+        path="/login"
+        element={
+          currentUser
+            ? (
+              <Navigate
+                to={
+                  currentUser.role === 'CHECKER'
+                    ? '/checker/schemes'
+                    : '/schemes'
+                }
+                replace
+              />
+            )
+            : <LoginPage onLogin={handleLogin} />
+        }
+      />
+
       <Route element={<RouteGuard currentUser={currentUser} />}>
-        <Route element={
-          <AppShell
-            currentUser={currentUser}
-            onLogout={handleLogout}
-            overlays={
-              <>
+        <Route
+          element={
+            <AppShell
+              currentUser={currentUser}
+              onLogout={handleLogout}
+              overlays={
+                <>
+                  {/* Scheme History Popup */}
+                  <AnimatePresence>
+                    {historyScheme && (
+                      <motion.div
+                        className="modal-backdrop"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        onMouseDown={() => {
+                          setHistoryScheme(null)
+                          setSchemeHistoryRecords([])
+                          setSchemeHistoryError('')
+                        }}
+                      >
+                        <motion.div
+                          className="history-modal"
+                          initial={{
+                            opacity: 0,
+                            y: 16,
+                            scale: 0.98
+                          }}
+                          animate={{
+                            opacity: 1,
+                            y: 0,
+                            scale: 1
+                          }}
+                          exit={{
+                            opacity: 0,
+                            y: 10
+                          }}
+                          onMouseDown={event =>
+                            event.stopPropagation()
+                          }
+                        >
+                          <div className="modal-header">
+                            <div>
+                              <div className="eyebrow">
+                                AUDIT TRAIL
+                              </div>
+                              <h2>Scheme History</h2>
+                              <p>
+                                {historyScheme.name} · {historyScheme.code}
+                              </p>
+                            </div>
 
-                <LifecycleTrailModal
-                  open={Boolean(historyScheme)}
-                  onClose={() => {
-                    setHistoryScheme(null)
-                    setSchemeHistoryRecords([])
-                    setSchemeHistoryError('')
-                  }}
-                  type="SCHEME"
-                  record={historyScheme}
-                  requests={schemeRequests}
-                  history={schemeHistoryRecords}
-                  loading={schemeHistoryLoading}
-                  error={schemeHistoryError}
-                />
+                            <button
+                              className="icon-btn"
+                              onClick={() => {
+                                setHistoryScheme(null)
+                                setSchemeHistoryRecords([])
+                                setSchemeHistoryError('')
+                              }}
+                            >
+                              ×
+                            </button>
+                          </div>
 
-                <LifecycleTrailModal
-                  open={Boolean(historyCustomer)}
-                  onClose={() => setHistoryCustomer(null)}
-                  type="CUSTOMER"
-                  record={historyCustomer}
-                  requests={requests}
-                />
+                          <div className="history-timeline">
+                            {schemeHistoryLoading ? (
+                              <div className="page-loading-note">
+                                Loading Scheme History...
+                              </div>
+                            ) : schemeHistoryError ? (
+                              <div className="login-error">
+                                {schemeHistoryError}
+                              </div>
+                            ) : schemeHistoryRecords.length === 0 ? (
+                              <div className="empty-state">
+                                <p>
+                                  No history records found for this scheme.
+                                </p>
+                              </div>
+                            ) : (
+                              schemeHistoryRecords.map((item, index) => {
+                                const oldValue = item.oldValue || {}
+                                const newValue = item.newValue || {}
 
-                <ConfirmDialog
-                  open={Boolean(dialog)}
-                  title={
-                    dialog?.action === 'discard'
-                      ? 'Discard Scheme Draft?'
-                      : dialog?.action === 'deactivate'
-                        ? 'Request Scheme Deactivation'
-                        : 'Request Scheme Activation'
-                  }
-                  message={
-                    dialog?.action === 'discard'
-                      ? `Are you sure you want to discard the draft for ${dialog?.scheme?.name}? It will no longer be editable or available for submission. The record will be retained as Discarded for audit history.`
-                      : dialog?.action === 'deactivate'
-                        ? `Submit a deactivation request for ${dialog?.scheme?.name}? The change will require Checker approval. Resolve dependent items before deactivation.`
-                        : `Submit an activation request for ${dialog?.scheme?.name}? The change will require Checker approval.`
-                  }
-                  confirmText={
-                    dialog?.action === 'discard' ? 'Discard Draft' : 'Submit Request'
-                  }
-                  onCancel={() => setDialog(null)}
-                  onConfirm={confirmStatus}
-                  danger={
-                    dialog?.action === 'deactivate' ||
-                    dialog?.action === 'discard'
-                  }
-                />
+                                const fields = [
+                                  ...new Set([
+                                    ...Object.keys(oldValue),
+                                    ...Object.keys(newValue)
+                                  ])
+                                ]
 
-                <Toast toast={toast} onClose={() => setToast(null)} />
+                                const changedFields = fields.filter(
+                                  field =>
+                                    JSON.stringify(oldValue[field]) !==
+                                    JSON.stringify(newValue[field])
+                                )
 
-                <div className="demo-ribbon">
-                  <span className="demo-dot" />
-                  SCHEME MASTER · BACKEND CONNECTED
-                </div>
+                                return (
+                                  <div
+                                    className="timeline-item"
+                                    key={`${item.referenceNo}-${index}`}
+                                  >
+                                    <div className="timeline-icon">
+                                      ◷
+                                    </div>
 
-              </>
+                                    <div className="timeline-content">
+                                      <b>
+                                        {(item.actionType || 'ACTION')
+                                          .replaceAll('_', ' ')}
+                                      </b>
+
+                                      <p>
+                                        Reference: {item.referenceNo || '-'}
+                                      </p>
+
+                                      <small>
+                                        Performed by: {item.actorId || 'Unknown'}
+                                      </small>
+
+                                      <br />
+
+                                      <small>
+                                        {formatHistoryDate(item.actionAt)}
+                                      </small>
+
+                                      {changedFields.length > 0 && (
+                                        <div className="history-change-details">
+                                          <p><b>Changes</b></p>
+
+                                          {changedFields.map(field => (
+                                            <div
+                                              className="history-change-row"
+                                              key={field}
+                                            >
+                                              <span className="history-field-name">
+                                                {field}
+                                              </span>
+
+                                              <div>
+                                                <small>
+                                                  Previous: {
+                                                    oldValue[field] == null
+                                                      ? '-'
+                                                      : String(oldValue[field])
+                                                  }
+                                                </small>
+
+                                                <br />
+
+                                                <small>
+                                                  Updated: {
+                                                    newValue[field] == null
+                                                      ? '-'
+                                                      : String(newValue[field])
+                                                  }
+                                                </small>
+                                              </div>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+
+                                      {item.remarks && (
+                                        <div className="history-remarks">
+                                          <b>Remarks:</b> {item.remarks}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                )
+                              })
+                            )}
+                          </div>
+
+                          <div className="dialog-actions">
+                            <button
+                              className="btn btn-outline"
+                              onClick={() => {
+                                setHistoryScheme(null)
+                                setSchemeHistoryRecords([])
+                                setSchemeHistoryError('')
+                              }}
+                            >
+                              Close
+                            </button>
+                          </div>
+                        </motion.div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
+                  {/* Customer History and Lifecycle Popup */}
+                  <LifecycleTrailModal
+                    open={Boolean(historyCustomer)}
+                    onClose={closeCustomerHistory}
+                    type="CUSTOMER"
+                    record={historyCustomer}
+                    requests={requests}
+                    history={customerHistoryRecords}
+                    loading={customerHistoryLoading}
+                    error={customerHistoryError}
+                  />
+
+                  <ConfirmDialog
+                    open={Boolean(dialog)}
+                    title={
+                      dialog?.action === 'discard'
+                        ? 'Discard Scheme Draft?'
+                        : dialog?.action === 'deactivate'
+                          ? 'Request Scheme Deactivation'
+                          : 'Request Scheme Activation'
+                    }
+                    message={
+                      dialog?.action === 'discard'
+                        ? `Are you sure you want to discard the draft for ${dialog?.scheme?.name}? It will no longer be editable or available for submission. The record will be retained as Discarded for audit history.`
+                        : dialog?.action === 'deactivate'
+                          ? `Submit a deactivation request for ${dialog?.scheme?.name}? The change will require Checker approval. Resolve dependent items before deactivation.`
+                          : `Submit an activation request for ${dialog?.scheme?.name}? The change will require Checker approval.`
+                    }
+                    confirmText={
+                      dialog?.action === 'discard'
+                        ? 'Discard Draft'
+                        : 'Submit Request'
+                    }
+                    onCancel={() => setDialog(null)}
+                    onConfirm={confirmStatus}
+                    danger={
+                      dialog?.action === 'deactivate' ||
+                      dialog?.action === 'discard'
+                    }
+                  />
+
+                  <Toast
+                    toast={toast}
+                    onClose={() => setToast(null)}
+                  />
+                </>
+              }
+            />
+          }
+        >
+          <Route
+            path="/"
+            element={
+              <Navigate
+                to={
+                  currentUser?.role === 'CHECKER'
+                    ? '/checker/schemes'
+                    : '/schemes'
+                }
+                replace
+              />
             }
           />
-        }>
-          <Route path="/" element={<Navigate to={currentUser?.role === 'CHECKER' ? '/checker/schemes' : '/schemes'} replace />} />
-          <Route path="/dashboard" element={<Navigate to={currentUser?.role === 'CHECKER' ? '/checker/schemes' : '/schemes'} replace />} />
 
-          <Route path="/schemes" element={
-            currentUser?.role === 'MAKER'
-              ? <>
-                {schemeLoading && <div className="page-loading-note">Loading Scheme Master data...</div>}
-                <SchemeList
-                  schemes={schemes}
-                  onAdd={add}
-                  onView={view}
-                  onEdit={edit}
-                  onHistory={showHistory}
-                  onDeactivate={askDeactivate}
-                  onDiscardDraft={askDiscardDraft}
-                  canDiscardDraft
-                />
-              </>
-              : <Navigate to="/checker/schemes" replace />
-          } />
+          <Route
+            path="/dashboard"
+            element={
+              <Navigate
+                to={
+                  currentUser?.role === 'CHECKER'
+                    ? '/checker/schemes'
+                    : '/schemes'
+                }
+                replace
+              />
+            }
+          />
 
-          <Route path="/schemes/new" element={
-            currentUser?.role === 'MAKER'
-              ? <SchemeForm
-                initial={null}
+          {/* Maker Scheme Master */}
+          <Route
+            path="/schemes"
+            element={
+              currentUser?.role === 'MAKER'
+                ? (
+                  <>
+                    {schemeLoading && (
+                      <div className="page-loading-note">
+                        Loading Scheme Master data...
+                      </div>
+                    )}
+
+                    <SchemeList
+                      schemes={schemes}
+                      onAdd={add}
+                      onView={view}
+                      onEdit={edit}
+                      onHistory={showHistory}
+                      onDeactivate={askDeactivate}
+                      onDiscardDraft={askDiscardDraft}
+                      canDiscardDraft
+                    />
+                  </>
+                )
+                : <Navigate to="/checker/schemes" replace />
+            }
+          />
+
+          <Route
+            path="/schemes/new"
+            element={
+              currentUser?.role === 'MAKER'
+                ? (
+                  <SchemeForm
+                    initial={null}
+                    schemes={schemes}
+                    onCancel={() => setScreen('list')}
+                    onSave={save}
+                    onSubmit={submit}
+                    notify={notify}
+                  />
+                )
+                : <Navigate to="/checker/schemes" replace />
+            }
+          />
+
+          <Route
+            path="/schemes/:id/edit"
+            element={
+              <SchemeEditRoute
                 schemes={schemes}
+                currentUser={currentUser}
                 onCancel={() => setScreen('list')}
                 onSave={save}
                 onSubmit={submit}
                 notify={notify}
               />
-              : <Navigate to="/checker/schemes" replace />
-          } />
+            }
+          />
 
-          <Route path="/schemes/:id/edit" element={
-            <SchemeEditRoute
-              schemes={schemes}
-              currentUser={currentUser}
-              onCancel={() => setScreen('list')}
-              onSave={save}
-              onSubmit={submit}
-              notify={notify}
-            />
-          } />
+          <Route
+            path="/schemes/:id"
+            element={
+              <SchemeViewRoute
+                schemes={schemes}
+                currentUser={currentUser}
+                onBack={() => setScreen('list')}
+                onEdit={edit}
+                onHistory={showHistory}
+              />
+            }
+          />
 
-          <Route path="/schemes/:id" element={
-            <SchemeViewRoute
-              schemes={schemes}
-              currentUser={currentUser}
-              onBack={() => setScreen('list')}
-              onEdit={edit}
-              onHistory={showHistory}
-            />
-          } />
+          {/* Maker Customer Master */}
+          <Route
+            path="/customers"
+            element={
+              currentUser?.role === 'MAKER'
+                ? (
+                  <CustomerList
+                    customers={customers}
+                    schemes={schemes}
+                    requests={requests}
+                    onAdd={() => routerNavigate('/customers/new')}
+                    onView={customer =>
+                      routerNavigate(`/customers/${customer.id}`)
+                    }
+                    onEdit={customer =>
+                      routerNavigate(`/customers/${customer.id}/edit`)
+                    }
+                    onHistory={showCustomerHistory}
+                  />
+                )
+                : <Navigate to="/checker/schemes" replace />
+            }
+          />
 
-          <Route path="/customers" element={
-            currentUser?.role === 'MAKER'
-              ? <CustomerList customers={customers} schemes={schemes} requests={requests} onAdd={() => routerNavigate('/customers/new')} onView={customer => routerNavigate(`/customers/${customer.id}`)} onEdit={customer => routerNavigate(`/customers/${customer.id}/edit`)} onHistory={setHistoryCustomer} onDeactivate={requestCustomerStatus} />
-              : <Navigate to="/checker/schemes" replace />
-          } />
+          <Route
+            path="/customers/new"
+            element={
+              currentUser?.role === 'MAKER'
+                ? (
+                  <CustomerForm
+                    customers={customers}
+                    schemes={schemes}
+                    requests={requests}
+                    onCancel={() => routerNavigate('/customers')}
+                    onSave={saveCustomer}
+                    onSubmit={submitCustomer}
+                    notify={notify}
+                  />
+                )
+                : <Navigate to="/checker/schemes" replace />
+            }
+          />
 
-          <Route path="/customers/new" element={
-            currentUser?.role === 'MAKER'
-              ? <CustomerForm customers={customers} schemes={schemes} requests={requests} onCancel={() => routerNavigate('/customers')} onSave={saveCustomer} onSubmit={submitCustomer} notify={notify} />
-              : <Navigate to="/checker/schemes" replace />
-          } />
+          <Route
+            path="/customers/:id/edit"
+            element={
+              <CustomerEditRoute
+                customers={customers}
+                schemes={schemes}
+                requests={requests}
+                currentUser={currentUser}
+                onCancel={() => routerNavigate('/customers')}
+                onSave={saveCustomer}
+                onSubmit={submitCustomer}
+                notify={notify}
+              />
+            }
+          />
 
-          <Route path="/customers/:id/edit" element={
-            <CustomerEditRoute customers={customers} schemes={schemes} requests={requests} currentUser={currentUser} onCancel={() => routerNavigate('/customers')} onSave={saveCustomer} onSubmit={submitCustomer} notify={notify} />
-          } />
-
-          <Route path="/customers/:id" element={
-            <CustomerViewRoute customers={customers} currentUser={currentUser} onBack={() => routerNavigate('/customers')} onEdit={customer => routerNavigate(`/customers/${customer.id}/edit`)} onHistory={setHistoryCustomer} onEndMapping={requestCustomerEndMapping} />
-          } />
+          <Route
+            path="/customers/:id"
+            element={
+              <CustomerViewRoute
+                customers={customers}
+                currentUser={currentUser}
+                onBack={() => routerNavigate('/customers')}
+                onEdit={customer =>
+                  routerNavigate(`/customers/${customer.id}/edit`)
+                }
+                onHistory={showCustomerHistory}
+              />
+            }
+          />
 
           {/* Customer Checker Review */}
           <Route
@@ -1179,7 +1676,11 @@ const submit = async (data, targetScheme = editing) => {
             path="/checker/queue"
             element={
               <Navigate
-                to={currentUser?.role === 'CHECKER' ? '/checker/schemes' : '/schemes'}
+                to={
+                  currentUser?.role === 'CHECKER'
+                    ? '/checker/schemes'
+                    : '/schemes'
+                }
                 replace
               />
             }
@@ -1196,7 +1697,9 @@ const submit = async (data, targetScheme = editing) => {
                     masterType="SCHEME"
                     onReview={request => {
                       setReviewing(request)
-                      routerNavigate(`/checker/review/${request.id}`)
+                      routerNavigate(
+                        `/checker/review/${request.id}`
+                      )
                     }}
                   />
                 )
@@ -1215,7 +1718,9 @@ const submit = async (data, targetScheme = editing) => {
                     masterType="CUSTOMER"
                     onReview={request => {
                       setReviewing(request)
-                      routerNavigate(`/checker/customer-review/${request.id}`)
+                      routerNavigate(
+                        `/checker/customer-review/${request.id}`
+                      )
                     }}
                   />
                 )
@@ -1223,29 +1728,34 @@ const submit = async (data, targetScheme = editing) => {
             }
           />
 
-          <Route path="/checker/review/:requestId" element={
-            <CheckerReviewRoute
-              requests={schemeRequests}
-              currentUser={currentUser}
-              onBack={() => routerNavigate('/checker/schemes')}
-              onDecision={handleDecision}
-            />
-          } />
+          <Route
+            path="/checker/review/:requestId"
+            element={
+              <CheckerReviewRoute
+                requests={schemeRequests}
+                currentUser={currentUser}
+                onBack={() => routerNavigate('/checker/schemes')}
+                onDecision={handleDecision}
+              />
+            }
+          />
 
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route
+            path="*"
+            element={<Navigate to="/" replace />}
+          />
         </Route>
       </Route>
     </Routes>
   )
 }
 
-
-
 function RouteGuard({ currentUser }) {
-  return currentUser ? <Outlet /> : <Navigate to="/login" replace />
+  return currentUser
+    ? <Outlet />
+    : <Navigate to="/login" replace />
 }
 
-// function SchemeEditRoute({ schemes, currentUser, onCancel, onSave, onSubmit, notify }) {}
 function SchemeEditRoute({
   schemes = [],
   currentUser,
@@ -1267,7 +1777,9 @@ function SchemeEditRoute({
   if (!scheme) {
     return (
       <div className="page-loading-note">
-        <p>Scheme not found. Please return to Scheme Master.</p>
+        <p>
+          Scheme not found. Please return to Scheme Master.
+        </p>
 
         <button
           type="button"
@@ -1293,15 +1805,26 @@ function SchemeEditRoute({
   )
 }
 
-function SchemeViewRoute({ schemes, currentUser, onBack, onEdit, onHistory }) {
+function SchemeViewRoute({
+  schemes,
+  currentUser,
+  onBack,
+  onEdit,
+  onHistory
+}) {
   const { id } = useParams()
-  const scheme = schemes.find(item => String(item.id ?? item.schemeId) === String(id))
+
+  const scheme = schemes.find(item =>
+    String(item.id ?? item.schemeId) === String(id)
+  )
+
   const [auditInfo, setAuditInfo] = useState({
     createdBy: '',
     createdAt: '',
     approvedBy: '',
     approvedAt: ''
   })
+
   const [auditLoading, setAuditLoading] = useState(true)
 
   useEffect(() => {
@@ -1314,13 +1837,19 @@ function SchemeViewRoute({ schemes, currentUser, onBack, onEdit, onHistory }) {
       }
 
       setAuditLoading(true)
+
       try {
         const history = await getSchemeHistory(id)
+
         if (isCurrent) {
           setAuditInfo(getSchemeAuditInfo(history))
         }
       } catch (error) {
-        console.error('Unable to load Scheme audit information:', error)
+        console.error(
+          'Unable to load Scheme audit information:',
+          error
+        )
+
         if (isCurrent) {
           setAuditInfo({
             createdBy: '',
@@ -1330,7 +1859,9 @@ function SchemeViewRoute({ schemes, currentUser, onBack, onEdit, onHistory }) {
           })
         }
       } finally {
-        if (isCurrent) setAuditLoading(false)
+        if (isCurrent) {
+          setAuditLoading(false)
+        }
       }
     }
 
@@ -1341,8 +1872,13 @@ function SchemeViewRoute({ schemes, currentUser, onBack, onEdit, onHistory }) {
     }
   }, [id, currentUser?.role])
 
-  if (currentUser?.role !== 'MAKER') return <Navigate to="/checker/schemes" replace />
-  if (!scheme) return <Navigate to="/schemes" replace />
+  if (currentUser?.role !== 'MAKER') {
+    return <Navigate to="/checker/schemes" replace />
+  }
+
+  if (!scheme) {
+    return <Navigate to="/schemes" replace />
+  }
 
   return (
     <SchemeView
@@ -1355,36 +1891,136 @@ function SchemeViewRoute({ schemes, currentUser, onBack, onEdit, onHistory }) {
   )
 }
 
-function CustomerEditRoute({ customers, schemes, requests, currentUser, onCancel, onSave, onSubmit, notify }) {
+function CustomerEditRoute({
+  customers,
+  schemes,
+  requests,
+  currentUser,
+  onCancel,
+  onSave,
+  onSubmit,
+  notify
+}) {
   const { id } = useParams()
-  const customer = customers.find(item => String(item.id ?? item.customerId) === String(id))
-  if (currentUser?.role !== 'MAKER') return <Navigate to="/checker/schemes" replace />
-  if (!customer) return <Navigate to="/customers" replace />
-  return <CustomerForm key={customer.id} initial={customer} customers={customers} schemes={schemes} requests={requests} onCancel={onCancel} onSave={data => onSave(data, customer)} onSubmit={data => onSubmit(data, customer)} notify={notify} />
+
+  const customer = customers.find(item =>
+    String(item.id) === String(id)
+  )
+
+  if (currentUser?.role !== 'MAKER') {
+    return <Navigate to="/checker/schemes" replace />
+  }
+
+  if (!customer) {
+    return <Navigate to="/customers" replace />
+  }
+
+  return (
+    <CustomerForm
+      key={customer.id}
+      initial={customer}
+      customers={customers}
+      schemes={schemes}
+      requests={requests}
+      onCancel={onCancel}
+      onSave={data => onSave(data, customer)}
+      onSubmit={data => onSubmit(data, customer)}
+      notify={notify}
+    />
+  )
 }
 
-function CustomerViewRoute({ customers, currentUser, onBack, onEdit, onHistory, onEndMapping }) {
+function CustomerViewRoute({
+  customers,
+  currentUser,
+  onBack,
+  onEdit,
+  onHistory
+}) {
   const { id } = useParams()
-  const customer = customers.find(item => String(item.id ?? item.customerId) === String(id))
-  if (currentUser?.role !== 'MAKER') return <Navigate to="/checker/schemes" replace />
-  if (!customer) return <Navigate to="/customers" replace />
-  return <CustomerView customer={customer} onBack={onBack} onEdit={() => onEdit(customer)} onHistory={onHistory} onEndMapping={onEndMapping} />
+
+  const customer = customers.find(item =>
+    String(item.id) === String(id)
+  )
+
+  if (currentUser?.role !== 'MAKER') {
+    return <Navigate to="/checker/schemes" replace />
+  }
+
+  if (!customer) {
+    return <Navigate to="/customers" replace />
+  }
+
+  return (
+    <CustomerView
+      customer={customer}
+      onBack={onBack}
+      onEdit={() => onEdit(customer)}
+      onHistory={onHistory}
+    />
+  )
 }
 
-function CustomerApprovalReviewRoute({ requests, currentUser, onBack, onDecision }) {
+function CustomerApprovalReviewRoute({
+  requests,
+  currentUser,
+  onBack,
+  onDecision
+}) {
   const { requestId } = useParams()
-  const request = requests.find(item => item.id === requestId && item.masterType === 'CUSTOMER')
-  if (currentUser?.role !== 'CHECKER') return <Navigate to="/schemes" replace />
-  if (!request) return <Navigate to="/checker/customers" replace />
-  return <CustomerApprovalReview request={request} currentUser={currentUser} onBack={onBack} onDecision={onDecision} />
+
+  const request = requests.find(
+    item =>
+      String(item.id) === String(requestId) &&
+      item.masterType === 'CUSTOMER'
+  )
+
+  if (currentUser?.role !== 'CHECKER') {
+    return <Navigate to="/schemes" replace />
+  }
+
+  if (!request) {
+    return <Navigate to="/checker/customers" replace />
+  }
+
+  return (
+    <CustomerApprovalReview
+      request={request}
+      currentUser={currentUser}
+      onBack={onBack}
+      onDecision={onDecision}
+    />
+  )
 }
 
-function CheckerReviewRoute({ requests, currentUser, onBack, onDecision }) {
+function CheckerReviewRoute({
+  requests,
+  currentUser,
+  onBack,
+  onDecision
+}) {
   const { requestId } = useParams()
-  const request = requests.find(item => item.id === requestId)
-  if (currentUser?.role !== 'CHECKER') return <Navigate to="/schemes" replace />
-  if (!request) return <Navigate to="/checker/schemes" replace />
-  return <CheckerReview request={request} currentUser={currentUser} onBack={onBack} onDecision={onDecision} />
+
+  const request = requests.find(
+    item => item.id === requestId
+  )
+
+  if (currentUser?.role !== 'CHECKER') {
+    return <Navigate to="/schemes" replace />
+  }
+
+  if (!request) {
+    return <Navigate to="/checker/schemes" replace />
+  }
+
+  return (
+    <CheckerReview
+      request={request}
+      currentUser={currentUser}
+      onBack={onBack}
+      onDecision={onDecision}
+    />
+  )
 }
 
 export default function App() {

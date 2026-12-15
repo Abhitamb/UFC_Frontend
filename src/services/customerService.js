@@ -1,4 +1,3 @@
-
 import api from './api'
 
 // --------------------------------------------------
@@ -8,8 +7,6 @@ import api from './api'
 function unwrapResponse(response) {
     return response?.data?.data ?? response?.data ?? response
 }
-
-// function getErrorMessage(error) {}
 
 function getErrorMessage(error) {
     const response = error?.response?.data
@@ -56,7 +53,6 @@ export function fromBackendCustomer(customer = {}) {
 
 // --------------------------------------------------
 // Frontend -> Backend Customer mapping
-// Only fields supported by the supplied API contract.
 // --------------------------------------------------
 
 export function toBackendCustomer(customer = {}) {
@@ -73,7 +69,6 @@ export function toBackendCustomer(customer = {}) {
 // --------------------------------------------------
 // Create Customer Draft
 // POST /customers/draft
-// Authorization: Bearer <Maker JWT>
 // --------------------------------------------------
 
 export async function createCustomerDraft(customer) {
@@ -85,7 +80,38 @@ export async function createCustomerDraft(customer) {
 
         const result = unwrapResponse(response)
 
-        return result?.internalId || result?.id
+        return result && (
+            result.internalId != null ||
+            result.id != null
+        )
+            ? fromBackendCustomer(result)
+            : result
+    } catch (error) {
+        throw new Error(getErrorMessage(error))
+    }
+}
+
+// --------------------------------------------------
+// Update Customer Draft
+// PUT /customers/{id}/draft
+// --------------------------------------------------
+
+export async function updateCustomerDraft(id, customer) {
+    try {
+        if (!id) {
+            throw new Error(
+                'Customer internal ID is required to update draft.'
+            )
+        }
+
+        const response = await api.put(
+            `/customers/${id}/draft`,
+            toBackendCustomer(customer)
+        )
+
+        const result = unwrapResponse(response)
+
+        return result && typeof result === 'object'
             ? fromBackendCustomer(result)
             : result
     } catch (error) {
@@ -96,16 +122,20 @@ export async function createCustomerDraft(customer) {
 // --------------------------------------------------
 // Submit Customer Draft
 // POST /customers/{id}/submit
-// Authorization: Bearer <Maker JWT>
 // --------------------------------------------------
 
 export async function submitCustomerDraft(id) {
     try {
         if (!id) {
-            throw new Error('Customer internal ID is required to submit draft.')
+            throw new Error(
+                'Customer internal ID is required to submit draft.'
+            )
         }
 
-        const response = await api.post(`/customers/${id}/submit`)
+        const response = await api.post(
+            `/customers/${id}/submit`
+        )
+
         return unwrapResponse(response)
     } catch (error) {
         throw new Error(getErrorMessage(error))
@@ -145,7 +175,9 @@ export async function searchCustomerById(customerId) {
             return result.map(fromBackendCustomer)
         }
 
-        return result ? fromBackendCustomer(result) : null
+        return result
+            ? fromBackendCustomer(result)
+            : null
     } catch (error) {
         throw new Error(getErrorMessage(error))
     }
@@ -168,7 +200,9 @@ export async function searchCustomerByName(customerName) {
             return result.map(fromBackendCustomer)
         }
 
-        return result ? fromBackendCustomer(result) : null
+        return result
+            ? fromBackendCustomer(result)
+            : null
     } catch (error) {
         throw new Error(getErrorMessage(error))
     }
@@ -182,7 +216,9 @@ export async function searchCustomerByName(customerName) {
 export async function modifyCustomer(id, customer) {
     try {
         if (!id) {
-            throw new Error('Customer internal ID is required.')
+            throw new Error(
+                'Customer internal ID is required.'
+            )
         }
 
         const response = await api.post(
@@ -199,7 +235,6 @@ export async function modifyCustomer(id, customer) {
 // --------------------------------------------------
 // Get Pending Customer Approvals
 // GET /approvals/pending
-// Customer requests identified by CUS- reference.
 // --------------------------------------------------
 
 export async function getPendingCustomerApprovals() {
@@ -207,64 +242,166 @@ export async function getPendingCustomerApprovals() {
         const response = await api.get('/approvals/pending')
         const result = unwrapResponse(response)
 
-        const approvals = Array.isArray(result) ? result : []
+        const approvals = Array.isArray(result)
+            ? result
+            : Array.isArray(result?.records)
+                ? result.records
+                : Array.isArray(result?.content)
+                    ? result.content
+                    : []
 
-        const customerApprovals = approvals.filter(item =>
-            item.referenceNo?.startsWith('CUS-')
-        )
+        const customerApprovals = approvals.filter(item => {
+            const reference = String(
+                item.referenceNo ??
+                item.referenceNumber ??
+                ''
+            ).toUpperCase()
 
-        const detailedApprovals = await Promise.all(
+            const type = String(
+                item.masterType ??
+                item.module ??
+                item.entityType ??
+                ''
+            ).toUpperCase()
+
+            return (
+                type === 'CUSTOMER' ||
+                reference.startsWith('CUS-') ||
+                item.customerInternalId != null ||
+                item.customer != null
+            )
+        })
+
+        return Promise.all(
             customerApprovals.map(async item => {
-                let customer = {}
+                const approvalId =
+                    item.requestId ??
+                    item.approvalId ??
+                    item.id
 
-                try {
-                    customer = await getCustomerById(
-                        item.customerInternalId
-                    )
-                } catch (error) {
-                    console.error(
-                        `Unable to load Customer ${item.customerInternalId}:`,
-                        error.message
-                    )
+                const customerInternalId =
+                    item.customerInternalId ??
+                    item.entityId ??
+                    item.masterId ??
+                    item.referenceId
+
+                let customer =
+                    item.customer ??
+                    item.proposedValues ??
+                    item.customerDetails ??
+                    {}
+
+                if (customerInternalId) {
+                    try {
+                        customer = await getCustomerById(
+                            customerInternalId
+                        )
+                    } catch (error) {
+                        console.warn(
+                            `Unable to load Customer ${customerInternalId}:`,
+                            error.message
+                        )
+                    }
                 }
 
+                const rawStatus = String(
+                    item.status ?? 'PENDING'
+                ).trim().toUpperCase()
+
+                const status = [
+                    'PENDING',
+                    'PENDING_APPROVAL',
+                    'PENDING APPROVAL'
+                ].includes(rawStatus)
+                    ? 'PENDING_APPROVAL'
+                    : rawStatus
+
                 return {
-                    id: String(item.requestId),
-                    requestId: item.requestId,
-                    referenceNo: item.referenceNo,
+                    ...item,
 
-                    customerInternalId: item.customerInternalId,
-                    customerRecordId: String(item.customerInternalId),
+                    id: String(approvalId ?? ''),
+                    requestId: approvalId,
+                    approvalId,
 
-                    customerId: customer.customerId ?? '',
-                    customerName: customer.customerName ?? '',
+                    referenceNo:
+                        item.referenceNo ??
+                        item.referenceNumber ??
+                        '',
+
+                    customerInternalId,
+
+                    customerRecordId:
+                        customerInternalId == null
+                            ? ''
+                            : String(customerInternalId),
+
+                    customerId:
+                        customer.customerId ??
+                        item.customerId ??
+                        '',
+
+                    customerName:
+                        customer.customerName ??
+                        item.customerName ??
+                        '',
 
                     masterType: 'CUSTOMER',
-                    requestType: item.action,
 
-                    status:
-                        item.status === 'PENDING'
-                            ? 'PENDING_APPROVAL'
-                            : item.status,
+                    requestType:
+                        item.action ??
+                        item.requestType ??
+                        item.operation ??
+                        'CREATE',
 
-                    makerId: item.makerId,
-                    makerName: item.makerId,
-                    submittedAt: item.makerAt,
+                    status,
 
-                    checkerId: item.checkerId,
-                    checkerAt: item.checkerAt,
-                    reason: item.reason,
-                    checkerRemarks: item.checkerRemarks,
+                    makerId:
+                        item.makerId ??
+                        item.createdBy ??
+                        '',
 
-                    proposedValues: customer,
-                    oldValues: {},
+                    makerName:
+                        item.makerName ??
+                        item.makerId ??
+                        item.createdBy ??
+                        '—',
+
+                    createdAt:
+                        item.createdAt ??
+                        item.createdOn ??
+                        item.makerAt ??
+                        '',
+
+                    submittedAt:
+                        item.submittedAt ??
+                        item.submittedOn ??
+                        item.makerAt ??
+                        item.createdAt ??
+                        '',
+
+                    checkerId: item.checkerId ?? '',
+
+                    checkerAt:
+                        item.checkerAt ??
+                        item.actionAt ??
+                        '',
+
+                    checkerRemarks:
+                        item.checkerRemarks ??
+                        item.remarks ??
+                        '',
+
+                    proposedValues:
+                        item.proposedValues ??
+                        customer,
+
+                    oldValues:
+                        item.oldValues ?? {},
 
                     customer
                 }
             })
         )
-
-        return detailedApprovals
     } catch (error) {
         throw new Error(getErrorMessage(error))
     }
@@ -273,18 +410,55 @@ export async function getPendingCustomerApprovals() {
 // --------------------------------------------------
 // Approve Customer Request
 // POST /approvals/{requestId}/approve
-// Authorization: Bearer <Checker JWT>
 // --------------------------------------------------
 
-export async function approveCustomerRequest(requestId, remarks = '') {
+export async function approveCustomerRequest(
+    requestId,
+    remarks = ''
+) {
     try {
         if (!requestId) {
-            throw new Error('Approval request ID is required.')
+            throw new Error(
+                'Approval request ID is required.'
+            )
         }
 
         const response = await api.post(
             `/approvals/${requestId}/approve`,
             { remarks }
+        )
+
+        return unwrapResponse(response)
+    } catch (error) {
+        throw new Error(getErrorMessage(error))
+    }
+}
+
+// --------------------------------------------------
+// Reject Customer Request
+// POST /approvals/{requestId}/reject
+// --------------------------------------------------
+
+export async function rejectCustomerRequest(
+    requestId,
+    remarks = ''
+) {
+    try {
+        if (!requestId) {
+            throw new Error(
+                'Approval request ID is required.'
+            )
+        }
+
+        if (!remarks.trim()) {
+            throw new Error(
+                'Remarks are required to reject a Customer request.'
+            )
+        }
+
+        const response = await api.post(
+            `/approvals/${requestId}/reject`,
+            { remarks: remarks.trim() }
         )
 
         return unwrapResponse(response)
@@ -301,10 +475,15 @@ export async function approveCustomerRequest(requestId, remarks = '') {
 export async function getCustomerHistory(id) {
     try {
         if (!id) {
-            throw new Error('Customer internal ID is required.')
+            throw new Error(
+                'Customer internal ID is required.'
+            )
         }
 
-        const response = await api.get(`/customers/${id}/history`)
+        const response = await api.get(
+            `/customers/${id}/history`
+        )
+
         return unwrapResponse(response)
     } catch (error) {
         throw new Error(getErrorMessage(error))
@@ -312,45 +491,77 @@ export async function getCustomerHistory(id) {
 }
 
 // --------------------------------------------------
-// Error helper for components
-// --------------------------------------------------
-
-export { getErrorMessage }
-
-
-// --------------------------------------------------
 // GET ALL CUSTOMERS
+// GET /customers/search
 // --------------------------------------------------
 
 export async function getCustomers() {
-  const response = await api.get('/customers/search')
-  const payload = unwrapResponse(response)
+    try {
+        const response = await api.get('/customers/search')
+        const payload = unwrapResponse(response)
 
-  const rows = Array.isArray(payload)
-    ? payload
-    : Array.isArray(payload?.data)
-      ? payload.data
-      : Array.isArray(payload?.records)
-        ? payload.records
-        : []
+        const rows = Array.isArray(payload)
+            ? payload
+            : Array.isArray(payload?.data)
+                ? payload.data
+                : Array.isArray(payload?.records)
+                    ? payload.records
+                    : []
 
-  return rows.map(customer => {
-    const mapped = fromBackendCustomer(customer)
+        return rows.map(customer => {
+            const mapped = fromBackendCustomer(customer)
 
-    return {
-      ...mapped,
-      id: customer.internalId ?? customer.id ?? mapped.id,
-      internalId: customer.internalId ?? customer.id ?? mapped.internalId,
-      customerId: customer.customerId ?? '',
-      customerName: customer.customerName ?? '',
-      address: customer.customerAddress ?? customer.address ?? '',
-      contactPersonName: customer.contactPersonName ?? '',
-      mobile: customer.contactMobile ?? customer.mobile ?? '',
-      email: customer.contactEmail ?? customer.email ?? '',
-      status: customer.status ?? mapped.status ?? '',
-      mappings: Array.isArray(customer.mappings)
-        ? customer.mappings
-        : []
+            return {
+                ...mapped,
+
+                id:
+                    customer.internalId ??
+                    customer.id ??
+                    mapped.id,
+
+                internalId:
+                    customer.internalId ??
+                    customer.id ??
+                    mapped.internalId,
+
+                customerId: customer.customerId ?? '',
+                customerName: customer.customerName ?? '',
+
+                address:
+                    customer.customerAddress ??
+                    customer.address ??
+                    '',
+
+                contactPersonName:
+                    customer.contactPersonName ?? '',
+
+                mobile:
+                    customer.contactMobile ??
+                    customer.mobile ??
+                    '',
+
+                email:
+                    customer.contactEmail ??
+                    customer.email ??
+                    '',
+
+                status:
+                    customer.status ??
+                    mapped.status ??
+                    '',
+
+                mappings: Array.isArray(customer.mappings)
+                    ? customer.mappings
+                    : []
+            }
+        })
+    } catch (error) {
+        throw new Error(getErrorMessage(error))
     }
-  })
 }
+
+// --------------------------------------------------
+// Export error helper for components
+// --------------------------------------------------
+
+export { getErrorMessage }

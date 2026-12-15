@@ -21,12 +21,15 @@ export default function ApprovalQueue({
       : request.masterType !== 'CUSTOMER'
   )
 
-  const pending = moduleRequests.filter(
-    request => request.status === 'PENDING_APPROVAL'
+  const normalizeStatus = status =>
+    String(status || '').trim().toUpperCase().replaceAll(' ', '_')
+
+  const pending = moduleRequests.filter(request =>
+    ['PENDING', 'PENDING_APPROVAL'].includes(normalizeStatus(request.status))
   )
 
-  const processed = moduleRequests.filter(
-    request => request.status !== 'PENDING_APPROVAL'
+  const processed = moduleRequests.filter(request =>
+    !['PENDING', 'PENDING_APPROVAL'].includes(normalizeStatus(request.status))
   )
 
   const isCustomer = masterType === 'CUSTOMER'
@@ -145,7 +148,7 @@ export default function ApprovalQueue({
                     <th>Request Type</th>
                     <th>Maker</th>
                     <th>Submitted</th>
-                    <th>Changes</th>
+                    {/* <th>Changes</th> */}
                     <th>Action</th>
                   </tr>
                 </thead>
@@ -160,14 +163,14 @@ export default function ApprovalQueue({
 
                       <td>
                         <b>{title(request)}</b>
-                        <small>{recordId(request)}</small>
+                        {/* <small>{recordId(request)}</small> */}
                       </td>
 
                       <td>{request.requestType}</td>
 
                       <td>
                         {request.makerName}
-                        <small>{request.makerId}</small>
+                        {/* <small>{request.makerId}</small> */}
                       </td>
 
                       <td>
@@ -176,22 +179,6 @@ export default function ApprovalQueue({
                             .toLocaleDateString('en-IN')
                           : '—'}
                       </td>
-
-                      <td>
-                        <span className="changed-count">
-                          {
-                            Object.keys(request.proposedValues || {})
-                              .filter(key =>
-                                JSON.stringify(
-                                  request.oldValues?.[key] ?? null
-                                ) !== JSON.stringify(
-                                  request.proposedValues?.[key] ?? null
-                                )
-                              ).length
-                          } fields
-                        </span>
-                      </td>
-
                       <td>
                         <button
                           className="btn btn-primary btn-sm"
@@ -261,7 +248,7 @@ export default function ApprovalQueue({
                       <span
                         className={`request-status ${request.status.toLowerCase()}`}
                       >
-                        {request.status.replaceAll('_', ' ')}
+                        {String(request.status || '').replaceAll('_', ' ').replaceAll('-', ' ')}
                       </span>
                     </td>
 
