@@ -359,6 +359,14 @@ function AppContent() {
   const [schemeRequests, setSchemeRequests] = useState([])
   const [schemeLoading, setSchemeLoading] = useState(false)
 
+  // Server-side Scheme Master pagination metadata.
+  const [schemePagination, setSchemePagination] = useState({
+    totalElements: 0,
+    page: 0,
+    size: 10,
+    totalPages: 0
+  })
+
   const [requests, setRequests] = useState([])
   const [reviewing, setReviewing] = useState(null)
   const [customers, setCustomers] = useState([])
@@ -448,22 +456,45 @@ function AppContent() {
     setToast({ message, type })
   }
 
-  const refreshSchemeData = async () => {
+  // --------------------------------------------------
+  // REFRESH SCHEME DATA WITH SERVER-SIDE PAGINATION
+  // --------------------------------------------------
+
+  const refreshSchemeData = async (page = 0) => {
     if (!currentUser) return
 
     setSchemeLoading(true)
 
     try {
       if (currentUser.role === 'MAKER') {
-        const schemeResponse = await getSchemes()
+        const schemeResponse = await getSchemes(page, 10)
 
-        const schemeRows = Array.isArray(schemeResponse)
-          ? schemeResponse
-          : Array.isArray(schemeResponse?.records)
-            ? schemeResponse.records
+        const schemeRows = Array.isArray(schemeResponse?.records)
+          ? schemeResponse.records
+          : Array.isArray(schemeResponse)
+            ? schemeResponse
             : []
 
         setSchemes(schemeRows)
+
+        setSchemePagination({
+          totalElements: Number(
+            schemeResponse?.totalElements ?? schemeRows.length
+          ),
+          page: Number(
+            schemeResponse?.page ?? page
+          ),
+          size: Number(
+            schemeResponse?.size ?? 10
+          ),
+          totalPages: Number(
+            schemeResponse?.totalPages ??
+            Math.ceil(
+              Number(schemeResponse?.totalElements ?? schemeRows.length) / 10
+            )
+          )
+        })
+
         setSchemeRequests([])
         return
       }
@@ -541,7 +572,7 @@ function AppContent() {
 
   useEffect(() => {
     if (currentUser) {
-      refreshSchemeData()
+      refreshSchemeData(0)
       refreshCustomerData()
     }
   }, [currentUser])
@@ -606,6 +637,13 @@ function AppContent() {
     setSchemeHistoryRecords([])
     setSchemeHistoryError('')
     setSchemeHistoryLoading(false)
+
+    setSchemePagination({
+      totalElements: 0,
+      page: 0,
+      size: 10,
+      totalPages: 0
+    })
 
     closeCustomerHistory()
 
@@ -692,7 +730,7 @@ function AppContent() {
     try {
       await createSchemeDraft(data)
 
-      await refreshSchemeData()
+      await refreshSchemeData(0)
 
       setEditing(null)
       routerNavigate('/schemes')
@@ -745,14 +783,13 @@ function AppContent() {
         )
       }
 
-      await refreshSchemeData()
+      await refreshSchemeData(0)
 
       setEditing(null)
       routerNavigate('/schemes')
 
       notify(
-        `Scheme submitted successfully. Approval ID: ${response?.approvalId ?? 'Created'
-        }`,
+        `Scheme submitted successfully. Approval ID: ${response?.approvalId ?? 'Created'}`,
         'success'
       )
     } catch (error) {
@@ -822,7 +859,7 @@ function AppContent() {
 
       setReviewing(null)
 
-      await refreshSchemeData()
+      await refreshSchemeData(0)
 
       routerNavigate('/checker/schemes')
 
@@ -1516,15 +1553,11 @@ function AppContent() {
             element={
               currentUser?.role === 'MAKER'
                 ? (
-                  <>
-                    {schemeLoading && (
-                      <div className="page-loading-note">
-                        Loading Scheme Master data...
-                      </div>
-                    )}
-
                     <SchemeList
                       schemes={schemes}
+                    pagination={schemePagination}
+                    loading={schemeLoading}
+                    onPageChange={refreshSchemeData}
                       onAdd={add}
                       onView={view}
                       onEdit={edit}
@@ -1532,8 +1565,7 @@ function AppContent() {
                       onDeactivate={askDeactivate}
                       onDiscardDraft={askDiscardDraft}
                       canDiscardDraft
-                    />
-                  </>
+                  />
                 )
                 : <Navigate to="/checker/schemes" replace />
             }
