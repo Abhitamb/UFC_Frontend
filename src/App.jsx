@@ -47,14 +47,22 @@ import {
 
 import {
   getCustomers,
+  getCustomerById,
   getCustomerHistory,
   createCustomerDraft,
   updateCustomerDraft,
   submitCustomerDraft,
   getPendingCustomerApprovals,
   approveCustomerRequest,
-  rejectCustomerRequest
+  rejectCustomerRequest,
+  createCustomerSchemeMappingRequest,
+  getPendingCustomerSchemeMappingApprovals,
+  decideCustomerSchemeMappingApproval,
+  getCustomerSchemeMappings
 } from './services/customerService'
+
+
+// const [mappingRequests, setMappingRequests] = useState([])
 
 const SESSION_KEY = 'ufc-scheme-master-session-v1'
 
@@ -350,6 +358,7 @@ function normalizeHistoryResponse(response) {
 }
 
 function AppContent() {
+  const [mappingRequests, setMappingRequests] = useState([])
   const routerNavigate = useNavigate()
 
   const [currentUser, setCurrentUser] = useState(null)
@@ -551,17 +560,42 @@ function AppContent() {
       if (currentUser.role === 'MAKER') {
         const customerRows = await getCustomers()
 
-        setCustomers(customerRows)
-        setRequests([])
-      } else if (currentUser.role === 'CHECKER') {
-        const pendingRows = await getPendingCustomerApprovals()
+      setCustomers(customerRows)
+      setRequests([])
+      setMappingRequests([])
+      return
+    }
 
-        setRequests(
-          pendingRows.filter(item => item.id)
+    if (currentUser.role === 'CHECKER') {
+      const [pendingRows, pendingMappings] = await Promise.all([
+        getPendingCustomerApprovals(),
+        getPendingCustomerSchemeMappingApprovals()
+      ])
+
+      const customerRequests = pendingRows.filter(item => item.id)
+
+      const enrichedRequests = customerRequests.map(request => {
+        const customerPk =
+          request.customerInternalId ??
+          request.customerRecordId ??
+          request.customer?.internalId
+
+        const associatedMappings = pendingMappings.filter(mapping =>
+          String(mapping.customerPk) === String(customerPk) &&
+          mapping.status === 'PENDING'
         )
-      }
-    } catch (error) {
-      console.error('Customer Master API Error:', error)
+
+        return {
+          ...request,
+          mappingApprovals: associatedMappings
+        }
+      })
+
+      setRequests(enrichedRequests)
+      setMappingRequests(pendingMappings)
+    }
+  } catch (error) {
+    console.error('Customer Master API Error:', error)
 
       notify(
         error.message || 'Unable to load Customer Master data.',
@@ -923,45 +957,85 @@ function AppContent() {
     try {
       if (existingCustomer && !targetCustomer) {
         throw new Error(
-          'Adding a Scheme mapping to an existing Customer is not exposed by the current Customer API. No local-only approval request was created.'
-        )
-      }
-
-      let customerId =
-        targetCustomer?.internalId ?? targetCustomer?.id
-
-      if (targetCustomer) {
-        await updateCustomerDraft(customerId, data)
-      } else {
-        const created = await createCustomerDraft(data)
-
-        customerId =
-          created?.internalId ??
-          created?.id ??
-          created?.customerInternalId
-      }
-
-      if (
-        customerId === undefined ||
-        customerId === null ||
-        customerId === ''
-      ) {
-        throw new Error(
-          'Customer Draft was created, but the response did not include its internal ID. Refresh the Customer List and verify the Draft before submitting.'
-        )
-      }
-
-      await submitCustomerDraft(customerId)
-
-      await refreshCustomerData()
-
-      routerNavigate('/customers')
-
-      notify(
-        'Customer request submitted for Checker approval.',
-        'info'
+        'Adding mappings to an existing Customer requires the backend mapping modification workflow.'
       )
-    } catch (error) {
+    }
+
+    let customerPk =
+      targetCustomer?.internalId ??
+      targetCustomer?.id
+
+    if (targetCustomer) {
+      await updateCustomerDraft(customerPk, data)
+    } else {
+      const created = await createCustomerDraft(data)
+
+      customerPk =
+        created?.internalId ??
+        created?.id ??
+        created?.data?.internalId
+    }
+
+    if (!customerPk) {
+      throw new Error(
+        'Customer Draft was created, but its internal ID was not returned.'
+      )
+    }
+
+    // First submit the Customer.
+    const submission = await submitCustomerDraft(customerPk)
+
+    const submittedCustomerPk =
+      submission?.customerInternalId ??
+      customerPk
+
+    if (!submittedCustomerPk) {
+      throw new Error(
+        'Customer was submitted, but its internal ID is unavailable.'
+      )
+    }
+
+    // Then create one mapping request per selected Scheme.
+    const selectedMappings = Array.isArray(data.mappings)
+      ? data.mappings
+      : []
+
+    const mappingResults = await Promise.allSettled(
+      selectedMappings.map(mapping =>
+        createCustomerSchemeMappingRequest({
+          customerPk: submittedCustomerPk,
+          schemeId: mapping.schemeId,
+          effectiveFrom: mapping.effectiveFrom,
+          effectiveTo: mapping.effectiveTo || null,
+          requestReason:
+            'Initial Customer-Scheme mapping request'
+        })
+      )
+    )
+
+    const failedMappings = mappingResults.filter(
+      result => result.status === 'rejected'
+    )
+
+    await refreshCustomerData()
+
+    routerNavigate('/customers')
+
+    if (failedMappings.length > 0) {
+      notify(
+        `Customer submitted successfully, but ${failedMappings.length} of ${selectedMappings.length} Scheme mapping requests failed. Please verify the pending mappings before retrying.`,
+        'error'
+      )
+      return
+    }
+
+    notify(
+      `Customer submitted successfully. ${selectedMappings.length} Scheme mapping request(s) submitted for Checker approval.`,
+      'success'
+    )
+  } catch (error) {
+    await refreshCustomerData()
+
       notify(
         error.message || 'Unable to submit Customer request.',
         'error'
@@ -1035,86 +1109,103 @@ function AppContent() {
   const handleCustomerDecision = async decision => {
     if (currentUser?.role !== 'CHECKER') return
 
-    if (
-      !['APPROVED', 'REJECTED'].includes(decision.decision)
-    ) {
-      notify(
-        'Only Approve and Reject decisions are allowed.',
-        'error'
-      )
+    if (!['APPROVED', 'REJECTED'].includes(decision.decision)) {
+      notify('Only Approve and Reject decisions are allowed.', 'error')
       return
     }
 
     const request = requests.find(
-      item =>
-        String(item.id) === String(decision.requestId)
-    )
+    item => String(item.id) === String(decision.requestId)
+  )
 
     if (!request || request.status !== 'PENDING_APPROVAL') {
-      notify(
-        'This Customer request is no longer pending.',
-        'error'
-      )
+    notify('This Customer request is no longer pending.', 'error')
 
-      setReviewing(null)
-      routerNavigate('/checker/customers')
-      return
-    }
+    setReviewing(null)
+    routerNavigate('/checker/customers')
+    return
+  }
 
     if (
       request.makerId &&
       request.makerId === decision.checkerId
     ) {
-      notify(
-        'Maker cannot approve their own request.',
-        'error'
-      )
+    notify('Maker cannot approve their own request.', 'error')
+    return
+  }
+
+    const remarks = decision.remarks?.trim()
+
+    if (!remarks) {
+      notify('Remarks are mandatory for both Approve and Reject.', 'error')
       return
     }
 
-    if (!decision.remarks?.trim()) {
-      notify(
-        'Remarks are mandatory for both Approve and Reject.',
-        'error'
-      )
-      return
-    }
+    const mappingApprovals = Array.isArray(request.mappingApprovals)
+      ? request.mappingApprovals
+      : []
+
+    const customerApprovalId =
+      request.approvalId ??
+      request.requestId ??
+      request.id
+
+    const mappingDecision =
+      decision.decision === 'APPROVED'
+        ? 'APPROVE'
+        : 'REJECT'
 
     try {
-      const approvalId =
-        request.approvalId ??
-        request.requestId ??
-        request.id
+    // 1. Process the Customer approval first.
+    if (decision.decision === 'APPROVED') {
+      await approveCustomerRequest(customerApprovalId, remarks)
+    } else {
+      await rejectCustomerRequest(customerApprovalId, remarks)
+    }
 
-      if (decision.decision === 'APPROVED') {
-        await approveCustomerRequest(
-          approvalId,
-          decision.remarks.trim()
-        )
-      } else {
-        await rejectCustomerRequest(
-          approvalId,
-          decision.remarks.trim()
-        )
-      }
-
-      setReviewing(null)
-
-      await refreshCustomerData()
-
-      routerNavigate('/checker/customers')
-
-      notify(
-        decision.decision === 'APPROVED'
-          ? 'Customer request approved.'
-          : 'Customer request rejected.',
-        'success'
+    // 2. Process every associated pending mapping approval.
+    const mappingResults = await Promise.allSettled(
+      mappingApprovals.map(mapping =>
+        decideCustomerSchemeMappingApproval({
+          approvalPk: mapping.approvalPk,
+          decision: mappingDecision,
+          checkerRemarks: remarks
+        })
       )
-    } catch (error) {
+    )
+
+    const failedMappings = mappingResults.filter(
+      result => result.status === 'rejected'
+    )
+
+    setReviewing(null)
+
+    await refreshCustomerData()
+
+    routerNavigate('/checker/customers')
+
+    if (failedMappings.length > 0) {
       notify(
-        error.message || 'Unable to process Customer approval.',
+        `Customer ${decision.decision.toLowerCase()} successfully, but ${failedMappings.length} mapping decision(s) failed. Please check the remaining mapping approvals.`,
         'error'
       )
+      return
+    }
+
+    notify(
+      decision.decision === 'APPROVED'
+        ? 'Customer and associated Scheme mappings approved successfully.'
+        : 'Customer and associated Scheme mappings rejected successfully.',
+      'success'
+    )
+  } catch (error) {
+    await refreshCustomerData()
+
+    notify(
+      error.message ||
+      'Unable to process the Customer and Scheme mapping approvals.',
+      'error'
+    )
     }
   }
 
@@ -1962,6 +2053,9 @@ function CustomerEditRoute({
   )
 }
 
+
+
+
 function CustomerViewRoute({
   customers,
   currentUser,
@@ -1975,6 +2069,131 @@ function CustomerViewRoute({
     String(item.id) === String(id)
   )
 
+  const [mappings, setMappings] = useState([])
+  const [mappingsLoading, setMappingsLoading] = useState(false)
+  const [mappingsError, setMappingsError] = useState('')
+
+  useEffect(() => {
+    let isCurrent = true
+
+    const loadCustomerMappings = async () => {
+      if (!customer || currentUser?.role !== 'MAKER') {
+        setMappings([])
+        setMappingsLoading(false)
+        return
+      }
+
+      setMappings([])
+      setMappingsError('')
+      setMappingsLoading(true)
+
+      try {
+        console.log('Maker Customer List Record:', customer)
+        console.log('Customer Route ID:', id)
+
+        // Fetch complete Customer details from backend.
+        const customerDetails = await getCustomerById(id)
+
+        if (!isCurrent) return
+
+        console.log('Customer Details API Response:', customerDetails)
+
+        // Resolve actual backend Customer Primary Key.
+        const customerPk =
+          customerDetails?.customerPk ??
+          customerDetails?.internalId ??
+          customerDetails?.id ??
+          customer?.customerPk ??
+          customer?.internalId ??
+          customer?.id
+
+        console.log('Resolved Backend Customer PK:', customerPk)
+
+        if (customerPk == null || customerPk === '') {
+          throw new Error(
+            'Customer Primary Key is missing. Unable to load Scheme mappings.'
+          )
+        }
+
+        // Fetch approved Customer-Scheme mappings.
+        const response = await getCustomerSchemeMappings(customerPk)
+
+        if (!isCurrent) return
+
+        console.log('Customer Scheme Mapping API Response:', response)
+
+        let rows = []
+
+        if (Array.isArray(response)) {
+          rows = response
+        } else if (Array.isArray(response?.records)) {
+          rows = response.records
+        } else if (Array.isArray(response?.mappings)) {
+          rows = response.mappings
+        } else if (Array.isArray(response?.content)) {
+          rows = response.content
+        } else if (Array.isArray(response?.data)) {
+          rows = response.data
+        }
+
+        const normalizedMappings = rows.map(mapping => ({
+          ...mapping,
+
+          id: mapping.mappingPk ?? mapping.id,
+
+          schemeId:
+            mapping.schemeId ??
+            mapping.schemePk ??
+            '',
+
+          schemeName:
+            mapping.schemeName ??
+            mapping.name ??
+            '',
+
+          effectiveFrom: mapping.effectiveFrom ?? '',
+          effectiveTo: mapping.effectiveTo ?? '',
+
+          status: String(
+            mapping.status ?? 'ACTIVE'
+          ).trim().toUpperCase()
+        }))
+
+        console.log('Normalized Maker Mappings:', normalizedMappings)
+
+        setMappings(normalizedMappings)
+
+      } catch (error) {
+        console.error(
+          'Maker Customer Mapping Loading Error:',
+          error
+        )
+
+        if (isCurrent) {
+          setMappingsError(
+            error.message || 'Unable to load mapped Schemes.'
+          )
+        }
+      } finally {
+        if (isCurrent) {
+          setMappingsLoading(false)
+        }
+      }
+    }
+
+    loadCustomerMappings()
+
+    return () => {
+      isCurrent = false
+    }
+  }, [
+    id,
+    currentUser?.role,
+    customer?.id,
+    customer?.customerPk,
+    customer?.internalId
+  ])
+
   if (currentUser?.role !== 'MAKER') {
     return <Navigate to="/checker/schemes" replace />
   }
@@ -1985,13 +2204,21 @@ function CustomerViewRoute({
 
   return (
     <CustomerView
-      customer={customer}
+      customer={{
+        ...customer,
+        mappings
+      }}
+      mappingsLoading={mappingsLoading}
+      mappingsError={mappingsError}
       onBack={onBack}
       onEdit={() => onEdit(customer)}
       onHistory={onHistory}
     />
   )
 }
+
+
+
 
 function CustomerApprovalReviewRoute({
   requests,

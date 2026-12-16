@@ -1,3 +1,4 @@
+
 import api from './api'
 
 // --------------------------------------------------
@@ -20,9 +21,23 @@ function getErrorMessage(error) {
     return (
         response?.message ||
         response?.error ||
+        response?.detail ||
         error?.message ||
         'Something went wrong. Please try again.'
     )
+}
+
+function getArray(payload) {
+    if (Array.isArray(payload)) return payload
+
+    const result =
+        payload?.records ??
+        payload?.content ??
+        payload?.approvals ??
+        payload?.data ??
+        []
+
+    return Array.isArray(result) ? result : []
 }
 
 // --------------------------------------------------
@@ -30,9 +45,20 @@ function getErrorMessage(error) {
 // --------------------------------------------------
 
 export function fromBackendCustomer(customer = {}) {
+    const customerPk =
+        customer.customerPk ??
+        customer.internalId ??
+        customer.id ??
+        null
+
     return {
-        id: customer.internalId ?? customer.id,
-        internalId: customer.internalId ?? customer.id,
+        id: customerPk,
+        customerPk,
+        internalId:
+            customer.internalId ??
+            customer.id ??
+            customerPk,
+
         customerId: customer.customerId ?? '',
         customerName: customer.customerName ?? '',
         address: customer.customerAddress ?? customer.address ?? '',
@@ -45,6 +71,7 @@ export function fromBackendCustomer(customer = {}) {
         updatedBy: customer.updatedBy ?? '',
         updatedAt: customer.updatedAt ?? '',
         version: customer.version,
+
         mappings: Array.isArray(customer.mappings)
             ? customer.mappings
             : []
@@ -82,6 +109,7 @@ export async function createCustomerDraft(customer) {
 
         return result && (
             result.internalId != null ||
+            result.customerPk != null ||
             result.id != null
         )
             ? fromBackendCustomer(result)
@@ -149,6 +177,10 @@ export async function submitCustomerDraft(id) {
 
 export async function getCustomerById(id) {
     try {
+        if (!id) {
+            throw new Error('Customer internal ID is required.')
+        }
+
         const response = await api.get(`/customers/${id}`)
         const customer = unwrapResponse(response)
 
@@ -216,9 +248,7 @@ export async function searchCustomerByName(customerName) {
 export async function modifyCustomer(id, customer) {
     try {
         if (!id) {
-            throw new Error(
-                'Customer internal ID is required.'
-            )
+            throw new Error('Customer internal ID is required.')
         }
 
         const response = await api.post(
@@ -241,14 +271,7 @@ export async function getPendingCustomerApprovals() {
     try {
         const response = await api.get('/approvals/pending')
         const result = unwrapResponse(response)
-
-        const approvals = Array.isArray(result)
-            ? result
-            : Array.isArray(result?.records)
-                ? result.records
-                : Array.isArray(result?.content)
-                    ? result.content
-                    : []
+        const approvals = getArray(result)
 
         const customerApprovals = approvals.filter(item => {
             const reference = String(
@@ -418,9 +441,7 @@ export async function approveCustomerRequest(
 ) {
     try {
         if (!requestId) {
-            throw new Error(
-                'Approval request ID is required.'
-            )
+            throw new Error('Approval request ID is required.')
         }
 
         const response = await api.post(
@@ -445,9 +466,7 @@ export async function rejectCustomerRequest(
 ) {
     try {
         if (!requestId) {
-            throw new Error(
-                'Approval request ID is required.'
-            )
+            throw new Error('Approval request ID is required.')
         }
 
         if (!remarks.trim()) {
@@ -467,6 +486,217 @@ export async function rejectCustomerRequest(
     }
 }
 
+// ==================================================
+// CUSTOMER - SCHEME MAPPING APIs
+// ==================================================
+
+// --------------------------------------------------
+// Create Customer-Scheme Mapping Request
+// POST /customer-scheme-mapping/requests
+// --------------------------------------------------
+
+export async function createCustomerSchemeMappingRequest({
+    customerPk,
+    schemeId,
+    effectiveFrom,
+    effectiveTo = null,
+    requestReason = 'Initial Customer-Scheme mapping request'
+}) {
+    try {
+        if (!customerPk) {
+            throw new Error(
+                'Customer primary key is required for mapping.'
+            )
+        }
+
+        if (!schemeId) {
+            throw new Error(
+                'Scheme ID is required for mapping.'
+            )
+        }
+
+        if (!effectiveFrom) {
+            throw new Error(
+                'Mapping Effective From date is required.'
+            )
+        }
+
+        const payload = {
+            customerPk: Number(customerPk),
+            schemeId: Number(schemeId),
+            effectiveFrom,
+            effectiveTo: effectiveTo || null,
+            requestReason
+        }
+
+        const response = await api.post(
+            '/customer-scheme-mapping/requests',
+            payload
+        )
+
+        const result = unwrapResponse(response)
+
+        return result?.approval ?? result
+    } catch (error) {
+        throw new Error(getErrorMessage(error))
+    }
+}
+
+// --------------------------------------------------
+// Get Pending Customer-Scheme Mapping Approvals
+// GET /customer-scheme-mapping/approvals/pending
+// --------------------------------------------------
+
+export async function getPendingCustomerSchemeMappingApprovals() {
+    try {
+        const response = await api.get(
+            '/customer-scheme-mapping/approvals/pending'
+        )
+
+        const result = unwrapResponse(response)
+
+        return getArray(result).map(item => ({
+            ...item,
+
+            approvalPk:
+                item.approvalPk ??
+                item.approvalId ??
+                item.id,
+
+            customerPk:
+                item.customerPk ??
+                item.customerInternalId,
+
+            schemeId:
+                item.schemeId ??
+                item.schemePk,
+
+            status: String(
+                item.requestStatus ??
+                item.status ??
+                ''
+            ).trim().toUpperCase(),
+
+            masterType: 'CUSTOMER_SCHEME_MAPPING'
+        }))
+    } catch (error) {
+        throw new Error(getErrorMessage(error))
+    }
+}
+
+// --------------------------------------------------
+// Decide Customer-Scheme Mapping Approval
+// POST /customer-scheme-mapping/decide
+// --------------------------------------------------
+
+export async function decideCustomerSchemeMappingApproval({
+    approvalPk,
+    decision,
+    checkerRemarks
+}) {
+    try {
+        if (!approvalPk) {
+            throw new Error(
+                'Mapping approval ID is required.'
+            )
+        }
+
+        const normalizedDecision = String(
+            decision ?? ''
+        ).trim().toUpperCase()
+
+        if (!['APPROVE', 'REJECT'].includes(normalizedDecision)) {
+            throw new Error(
+                'Mapping decision must be APPROVE or REJECT.'
+            )
+        }
+
+        if (!checkerRemarks?.trim()) {
+            throw new Error(
+                'Checker remarks are mandatory for mapping decisions.'
+            )
+        }
+
+        const response = await api.post(
+            '/customer-scheme-mapping/decide',
+            {
+                approvalPk: Number(approvalPk),
+                decision: normalizedDecision,
+                checkerRemarks: checkerRemarks.trim()
+            }
+        )
+
+        return unwrapResponse(response)
+    } catch (error) {
+        throw new Error(getErrorMessage(error))
+    }
+}
+
+// --------------------------------------------------
+// Get mappings for a Customer
+// GET /customer-scheme-mapping/customer/{customerPk}
+// --------------------------------------------------
+
+export async function getCustomerSchemeMappings(customerPk) {
+    try {
+        if (!customerPk) {
+            throw new Error(
+                'Customer primary key is required.'
+            )
+        }
+
+        const response = await api.get(
+            `/customer-scheme-mapping/customer/${encodeURIComponent(customerPk)}`
+        )
+
+        return unwrapResponse(response)
+    } catch (error) {
+        throw new Error(getErrorMessage(error))
+    }
+}
+
+// --------------------------------------------------
+// Get mappings for a Scheme
+// GET /customer-scheme-mapping/scheme/{schemeId}
+// --------------------------------------------------
+
+export async function getSchemeCustomerMappings(schemeId) {
+    try {
+        if (!schemeId) {
+            throw new Error('Scheme ID is required.')
+        }
+
+        const response = await api.get(
+            `/customer-scheme-mapping/scheme/${encodeURIComponent(schemeId)}`
+        )
+
+        return unwrapResponse(response)
+    } catch (error) {
+        throw new Error(getErrorMessage(error))
+    }
+}
+
+// --------------------------------------------------
+// Get Customer-Scheme Mapping History
+// GET /customer-scheme-mapping/{mappingId}/history
+// --------------------------------------------------
+
+export async function getCustomerSchemeMappingHistory(mappingId) {
+    try {
+        if (!mappingId) {
+            throw new Error('Mapping ID is required.')
+        }
+
+        const response = await api.get(
+            `/customer-scheme-mapping/${encodeURIComponent(mappingId)}/history`
+        )
+
+        return unwrapResponse(response)
+    } catch (error) {
+        throw new Error(getErrorMessage(error))
+    }
+}
+
 // --------------------------------------------------
 // Customer History
 // GET /customers/{id}/history
@@ -475,9 +705,7 @@ export async function rejectCustomerRequest(
 export async function getCustomerHistory(id) {
     try {
         if (!id) {
-            throw new Error(
-                'Customer internal ID is required.'
-            )
+            throw new Error('Customer internal ID is required.')
         }
 
         const response = await api.get(
@@ -491,7 +719,7 @@ export async function getCustomerHistory(id) {
 }
 
 // --------------------------------------------------
-// GET ALL CUSTOMERS
+// Get All Customers
 // GET /customers/search
 // --------------------------------------------------
 
@@ -500,29 +728,27 @@ export async function getCustomers() {
         const response = await api.get('/customers/search')
         const payload = unwrapResponse(response)
 
-        const rows = Array.isArray(payload)
-            ? payload
-            : Array.isArray(payload?.data)
-                ? payload.data
-                : Array.isArray(payload?.records)
-                    ? payload.records
-                    : []
+        const rows = getArray(payload)
 
         return rows.map(customer => {
             const mapped = fromBackendCustomer(customer)
 
+            const customerPk =
+                customer.customerPk ??
+                customer.internalId ??
+                customer.id ??
+                null
+
             return {
                 ...mapped,
 
-                id:
-                    customer.internalId ??
-                    customer.id ??
-                    mapped.id,
+                id: customerPk,
+                customerPk,
 
                 internalId:
                     customer.internalId ??
                     customer.id ??
-                    mapped.internalId,
+                    customerPk,
 
                 customerId: customer.customerId ?? '',
                 customerName: customer.customerName ?? '',
@@ -533,7 +759,8 @@ export async function getCustomers() {
                     '',
 
                 contactPersonName:
-                    customer.contactPersonName ?? '',
+                    customer.contactPersonName ??
+                    '',
 
                 mobile:
                     customer.contactMobile ??
